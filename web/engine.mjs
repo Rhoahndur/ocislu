@@ -14,7 +14,7 @@ export function createEngine(binary, dialect, width, onMoves, onIssue) {
     __stack_pointer: new WebAssembly.Global({value: 'i32', mutable: true}, state),
     sin: Math.sin, cos: Math.cos, atan2: Math.atan2,
     record_issue: onIssue,
-    flush_moves: count => onMoves(memory.buffer.slice(output, output + count * STRIDE)),
+    flush_moves: count => onMoves(new Uint8Array(memory.buffer, output, count * STRIDE)),
   }});
   if (exports.init(state, output, Number(dialect === 'Klipper'), width) > output - state) {
     throw new Error('Incompatible parser size');

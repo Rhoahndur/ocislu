@@ -25,10 +25,11 @@ const api = new Proxy(gl,{get:(target,key)=>target[key]??((...args)=>{
     calls.push([key,++serial,...args]);
     return serial;
   }
-  if (key==='bufferData') {
+  if ((key==='bufferData' && typeof args[1]!=='number') || key==='bufferSubData') {
+    const index=key==='bufferData'?1:2;
     const name='build/vertices-'+calls.length+'.bin';
-    writeFileSync(name,args[1]);
-    args[1]=name;
+    writeFileSync(name,args[index]);
+    args[index]=name;
   }
   calls.push([key,...args]);
 })});

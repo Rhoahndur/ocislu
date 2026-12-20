@@ -63,7 +63,10 @@ export function statistics() {
     }
   }
   function add(buffer) {
-    const f = new Float32Array(buffer), u = new Uint32Array(buffer);
+    const data = ArrayBuffer.isView(buffer) ? buffer.buffer : buffer;
+    const offset = buffer.byteOffset || 0;
+    const f = new Float32Array(data,offset,buffer.byteLength/4);
+    const u = new Uint32Array(data,offset,buffer.byteLength/4);
     for (let j=0; j<f.length; j+=14) {
       const kind = u[j+13]&255;
       ++stats.count;

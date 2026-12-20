@@ -54,7 +54,18 @@ export class Renderer {
     const gl=this.gl;
     this.job=job;
     gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);
-    gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array(job.buffer),gl.STATIC_DRAW);
+    const bytes=new Uint8Array(job.buffer);
+    // WebGL implementations may reject resizable buffers. Bound the extra
+    // fixed-size upload space, even for a multi-million-segment file.
+    if (job.buffer.resizable && bytes.length>4*1024*1024) {
+      const staging=new Uint8Array(4*1024*1024);
+      gl.bufferData(gl.ARRAY_BUFFER,bytes.length,gl.STATIC_DRAW);
+      for (let at=0; at<bytes.length; at+=staging.length) {
+        const page=bytes.subarray(at,at+staging.length);
+        staging.set(page);
+        gl.bufferSubData(gl.ARRAY_BUFFER,at,staging.subarray(0,page.length));
+      }
+    } else gl.bufferData(gl.ARRAY_BUFFER,job.buffer.resizable ? bytes.slice() : bytes,gl.STATIC_DRAW);
     if (gl.getError()===gl.OUT_OF_MEMORY) throw Error('GPU memory exhausted. Try a smaller file.');
   }
   camera(program,cam,dpr) {

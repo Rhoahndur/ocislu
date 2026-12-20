@@ -29,3 +29,12 @@ build/ocislu: core/cli.cpp $(CORE) | build
 
 Ocislu.html: build/engine.wasm tools/build.mjs tools/shared.mjs $(wildcard web/*)
 	node tools/build.mjs
+
+.PHONY: bench sanitize
+bench: all
+	node tools/benchmark.mjs --write
+	time build/ocislu build/million.gcode
+
+sanitize: | build
+	$(CXX) -std=c++20 -O1 -g -fsanitize=address,undefined tests/engine.cpp -o build/checked
+	build/checked

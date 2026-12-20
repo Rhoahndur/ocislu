@@ -32,14 +32,30 @@ function checkFormat(bytes, name) {
     throw Error('Expected plain text G-code. Decompress or re-export the file first.');
 }
 
-function joinBuffers(buffers, size) {
-  const result = new Uint8Array(size);
-  let at = 0;
-  for (const b of buffers) {
-    result.set(new Uint8Array(b), at);
-    at += b.byteLength;
-  }
-  return result.buffer;
+// Append directly from the reusable WebAssembly staging window. Reserve
+// address space once where supported, growing committed pages on demand.
+// Older engines can still collect fixed-size copies and join them at EOF.
+function collector(maxByteLength) {
+  const grow = typeof ArrayBuffer.prototype.resize==="function";
+  const store = grow ? new ArrayBuffer(0,{maxByteLength}) : null;
+  const pieces=[];
+  let size=0;
+  return {
+    append(bytes) {
+      if (store) {
+        store.resize(size+bytes.byteLength);
+        new Uint8Array(store,size).set(bytes);
+      } else pieces.push(bytes.slice());
+      size+=bytes.byteLength;
+    },
+    finish() {
+      if (store) return store;
+      const result=new Uint8Array(size);
+      let at=0;
+      for (const bytes of pieces) { result.set(bytes,at); at+=bytes.length; }
+      return result.buffer;
+    },
+  };
 }
 
 export async function importJob(file, options, binary, issues, report = () => {}) {
@@ -50,16 +66,17 @@ export async function importJob(file, options, binary, issues, report = () => {}
   const footer = file.size > CHUNK ? await file.slice(Math.max(CHUNK,file.size-CHUNK)).text() : '';
   const meta = detect(new TextDecoder().decode(header)+'\n'+footer, options.dialect);
   const {stats,add} = statistics();
-  const warnings = new Map(), batches = [], indexes = [];
+  const warnings = new Map(), batches = collector(5_000_000*STRIDE), indexes = collector(4*12_000_001);
+  const offsets = new Uint32Array(CHUNK);
   let lines = 0, preview = false;
   const feed = createEngine(binary,meta.dialect,meta.width,buffer => {
     if (stats.count + buffer.byteLength/STRIDE > 5_000_000)
       throw Error('This job exceeds the five million segment limit. Reduce arc detail or split the job.');
     add(buffer);
-    batches.push(buffer);
+    batches.append(buffer);
     if (!preview && stats.deposits >= 16) {
       preview = true;
-      report({type:'preview', buffer:buffer.slice(0), bounds:stats.bounds.slice()});
+      report({type:'preview', buffer:buffer.slice().buffer});
     }
   }, (line,code) => {
     const issue = issues[code];
@@ -75,7 +92,6 @@ export async function importJob(file, options, binary, issues, report = () => {}
     const end = pos + chunk.length === file.size ? chunk.length : chunk.lastIndexOf(10)+1;
     if (!end) throw Error('A line exceeds 256 KiB. Try exporting without embedded thumbnails.');
     let start = 0, count = 0;
-    const offsets = new Uint32Array(end);
     while (start < end) {
       offsets[count++] = pos + start;
       const next = chunk.indexOf(10,start);
@@ -84,14 +100,14 @@ export async function importJob(file, options, binary, issues, report = () => {}
     }
     lines += count;
     if (lines > 12_000_000) throw Error('This file exceeds the 12 million line limit.');
-    indexes.push(offsets.slice(0,count).buffer);
+    indexes.append(new Uint8Array(offsets.buffer,0,4*count));
     if (!feed(chunk.subarray(0,end))) throw Error('Unsupported job.');
     pos += end;
     report({type:'progress', fraction: pos/file.size, count:stats.count});
   }
   if (!stats.count) throw Error('No replayable moves found. Check for absolute X, Y and Z coordinates in sliced G-code.');
   if (!stats.deposits) stats.bounds = stats.all.slice();
-  indexes.push(new Uint32Array([file.size]).buffer);
-  return {buffer: joinBuffers(batches,stats.count*STRIDE), offsets:new Uint32Array(joinBuffers(indexes,4*(lines+1))),
+  indexes.append(new Uint8Array(new Uint32Array([file.size]).buffer));
+  return {buffer: batches.finish(), offsets:new Uint32Array(indexes.finish()),
     stats, meta, warnings:[...warnings.values()], lines};
 }
