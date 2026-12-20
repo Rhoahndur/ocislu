@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {PrinterConnection,printerReport} from '../web/printer.mjs';
+import {firstLayerTestJob} from '../web/print-jobs.mjs';
 
 const fast={settle:10,startup:100,quiet:8,query:40,poll:10,stale:35};
 async function until(fn) {
   for (let n=0;n<300;n++) {if(fn()) return;await sleep(5);}
   assert.fail('Connection state timed out');
 }
-function device({silence=false,failOpen=false,preparation=false}={}) {
+function device({silence=false,failOpen=false,preparation=false,printing=false}={}) {
   const sent=[];
   let input;
   const port={
-    opened:0,closed:0,sent,actual:23.75,target:0,bedTarget:0,
+    opened:0,closed:0,sent,actual:23.75,target:0,bedTarget:0,zOffset:-2.1,
+    holdHeat:false,
     async open(options) {
       assert.deepEqual(options,{baudRate:250000,dataBits:8,stopBits:1,parity:'none',flowControl:'none'});
       if(failOpen) throw Error('Port in use');
@@ -19,19 +21,47 @@ function device({silence=false,failOpen=false,preparation=false}={}) {
       const readable=new ReadableStream({start(c){input=c;}});
       const writable=new WritableStream({write(value){
         const text=new TextDecoder().decode(value);
-        assert.ok(['M115\n','M105\n','M114\n'].includes(text) ||
-          (preparation && ['M104 S200','M140 S60','M104 S0','M140 S0','G21','M200 D0','M83','G1 E5 F120','M400','M82','G28'].includes(text.trim())),
-          'Only bounded commands permitted');
+        const trimmed=text.trim();
+        assert.ok(printing || ['M115\n','M105\n','M114\n','M420 V\n','M851\n','M112\n'].includes(text) ||
+          (preparation && ['M104 S200','M140 S60','M104 S0','M140 S0','M107','G21','M200 D0','M83','G1 E5 F120','M400','M82','G28','G29','M420 S1','M500','M290 Z-0.05','M290 Z0.05'].includes(trimmed)),
+          'Only bounded commands permitted: '+trimmed);
         sent.push(text);
-        if (silence) return;
-        if(text.trim()===port.dropCommand) return;
-        if(text.trim()===port.rejectCommand) {
+        if (silence || trimmed==='M112') return;
+        if(trimmed===port.dropCommand) return;
+        if(trimmed===port.rejectCommand) {
           input.enqueue(new TextEncoder().encode('Error: simulated command rejection\n'));
           return;
         }
-        if(text==='G28\n'){
+        if(trimmed==='M108') {
+          port.holdHeat=false;
+          input.enqueue(new TextEncoder().encode('ok\r\n'));
+          return;
+        }
+        if(text==='M420 V\n'){
+          const report=port.leveling || 'Bilinear Leveling Grid:\r\n    0     1\r\n0 +0.020 -0.010\r\n1 +0.005 +0.000\r\necho:Bed Leveling OFF\r\nok\r\n';
+          for(let i=0;i<report.length;i+=3) input.enqueue(new TextEncoder().encode(report.slice(i,i+3)));
+          return;
+        }
+        if(text==='M851\n'){
+          const report=port.zOffsetReply ?? `echo:  M851 X-44.00 Y-7.00 Z${port.zOffset.toFixed(2)}\r\nok\r\n`;
+          input.enqueue(new TextEncoder().encode(report));
+          return;
+        }
+        if(trimmed.startsWith('M290 Z')) {
+          port.zOffset=Math.round((port.zOffset+Number(trimmed.slice(6)))*100)/100;
+          input.enqueue(new TextEncoder().encode('ok\r\n'));
+          return;
+        }
+        if(text==='G28\n' || text==='G29\n'){
           input.enqueue(new TextEncoder().encode('echo:busy: processing\r\n'));
-          setTimeout(()=>input.enqueue(new TextEncoder().encode('ok\r\n')),80);
+          setTimeout(()=>input.enqueue(new TextEncoder().encode('ok\r\n')),40);
+          return;
+        }
+        if(trimmed.startsWith('M109 ') || trimmed.startsWith('M190 ')) {
+          if (trimmed.startsWith('M109 ')) port.target=Number(trimmed.match(/S(\d+)/)?.[1]||0);
+          if (trimmed.startsWith('M190 ')) port.bedTarget=Number(trimmed.match(/S(\d+)/)?.[1]||0);
+          input.enqueue(new TextEncoder().encode(` T:${port.target}.00 /${port.target}.00 B:${port.bedTarget}.00 /${port.bedTarget}.00\r\n`));
+          if (!port.holdHeat) setTimeout(()=>input.enqueue(new TextEncoder().encode('ok\r\n')),10);
           return;
         }
         if(text==='M114\n'){
@@ -224,4 +254,89 @@ await badRun;
 assert.equal(failedEvents.at(-1).homed,false);
 assert.equal(failedHome.sent.filter(c=>c==='G28\n').length,1);
 assert.equal(failedHome.sent.includes('M114\n'),false);
-console.log('Browser serial polling, preparation, homing, position readback and failure cleanup passed');
+
+
+const levelPort=device(),levelEvents=[];
+const levelClient=new PrinterConnection({requestPort:async()=>levelPort},s=>levelEvents.push(s),{...fast,stale:300});
+const levelRun=levelClient.connect();
+await until(()=>levelEvents.at(-1)?.state==='connected');
+let mark=levelPort.sent.length;
+await levelClient.inspectLeveling();
+assert.match(levelEvents.at(-1).levelingReport,/Bilinear Leveling Grid/);
+assert.match(levelEvents.at(-1).levelingReport,/Bed Leveling OFF/);
+assert.deepEqual(levelPort.sent.slice(mark).filter(c=>c!=='M105\n'),['M420 V\n','M851\n']);
+assert.equal(levelEvents.at(-1).zOffset,-2.1);
+assert.match(levelEvents.at(-1).levelingSummary,/mesh data present/);
+assert.equal(levelEvents.at(-1).homed,false);
+levelPort.leveling='echo:Unknown command: "M420 V"\r\nok\r\n';
+levelPort.zOffsetReply='echo:Unknown command: "M851"\r\nok\r\n';
+await levelClient.inspectLeveling();
+assert.match(levelEvents.at(-1).levelingReport,/Unknown command/);
+assert.ok(!levelEvents.at(-1).levelingReport.includes('Bilinear'));
+assert.equal(levelPort.closed,0);
+await levelClient.disconnect();await levelRun;
+assert.equal(levelEvents.at(-1).levelingReport,'');
+
+// Auto-leveling (G29), enable mesh, Z-offset babystepping and EEPROM save.
+const calPort=device({preparation:true}), calEvents=[];
+const cal=new PrinterConnection({requestPort:async()=>calPort},s=>calEvents.push(s),{...fast,home:200,level:300,stale:400});
+const calRun=cal.connect();
+await until(()=>calEvents.at(-1)?.state==='connected');
+const calMark=calPort.sent.length;
+await cal.prepare('level',{idle:true,probeChecked:true});
+assert.deepEqual(calPort.sent.slice(calMark).filter(c=>c!=='M105\n'),['G28\n','G29\n','M420 S1\n','M420 V\n','M114\n']);
+assert.equal(calEvents.at(-1).homed,true);
+await cal.adjustZOffset(-0.05);
+assert.equal(calEvents.at(-1).sessionZAdjust,-0.05);
+assert.equal(calEvents.at(-1).zOffset,-2.15);
+await assert.rejects(cal.adjustZOffset(-0.5),/must be/);
+await cal.prepare('saveSettings',{idle:true});
+assert.ok(calPort.sent.includes('M500\n'));
+await cal.disconnect();await calRun;
+
+// Supervised USB print streaming with live Z babystep, pause, cooldown-while-paused, resume, and completion.
+const printPort=device({printing:true}), printEvents=[];
+let pausedOnce=false;
+const printer=new PrinterConnection({requestPort:async()=>printPort},s=>{
+  printEvents.push(s);
+  if (!pausedOnce && s.print?.state==='printing' && s.print.index>=15) {
+    pausedOnce=true;
+    printer.adjustZOffset(-0.05);
+    printer.pausePrint();
+  }
+},{...fast,home:200,heat:500,move:500,stale:400,poll:100});
+const printRun=printer.connect();
+await until(()=>printEvents.at(-1)?.state==='connected');
+const testJob=firstLayerTestJob();
+const printingTask=printer.startPrint(testJob,{idle:true,probeChecked:true});
+await until(()=>printEvents.at(-1)?.print?.state==='paused');
+assert.ok(printPort.sent.includes('M290 Z-0.05\n'));
+assert.ok(printPort.sent.includes('G0 X10.000 Y240.000 F3000\n'));
+await printer.prepare('off');
+assert.equal(printPort.target,0);
+printer.resumePrint();
+await printingTask;
+assert.equal(printEvents.at(-1).print.state,'completed');
+assert.equal(printEvents.at(-1).print.percent,100);
+assert.ok(printEvents.some(e=>e.print?.line>10),'Print progress should emit source line numbers for live 3D sync');
+
+// Cancel print during heating wait sends M108, turns heaters off, and keeps connection open.
+printPort.holdHeat=true;
+const cancelTask=printer.startPrint(testJob,{idle:true,probeChecked:true});
+await until(()=>printEvents.at(-1)?.print?.state==='heating');
+await sleep(30);
+await printer.cancelPrint();
+await cancelTask;
+assert.equal(printEvents.at(-1).print.state,'canceled');
+assert.ok(printPort.sent.includes('M108\n'));
+assert.equal(printPort.closed,0);
+
+// Emergency stop sends M112 immediately and closes the session.
+await printer.emergencyStop();
+await printRun;
+assert.ok(printPort.sent.includes('M112\n'));
+assert.equal(printEvents.at(-1).state,'disconnected');
+assert.match(printEvents.at(-1).message,/Emergency stop \(M112\)/);
+assert.equal(printPort.closed,1);
+
+console.log('Browser serial polling, calibration, Z-offset, print streaming, pause/resume/cancel and M112 E-stop passed');
