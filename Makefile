@@ -3,7 +3,7 @@ FLAGS := -std=c++20 -Wall -Wextra -Wpedantic -O3
 CORE := core/engine.hpp core/issues.def
 WASM_FLAGS := --target=wasm32 -ffreestanding -fno-exceptions -fno-rtti -mbulk-memory
 .PHONY: all test clean
-all: build/engine.wasm build/ocislu
+all: Ocislu.html build/ocislu
 
 build:
 	mkdir -p $@
@@ -25,3 +25,6 @@ test: build/engine-test all
 
 build/ocislu: core/cli.cpp $(CORE) | build
 	$(CXX) $(FLAGS) $< -o $@
+
+Ocislu.html: build/engine.wasm tools/build.mjs tools/shared.mjs $(wildcard web/*)
+	node tools/build.mjs
