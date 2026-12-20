@@ -80,6 +80,7 @@ export function setupPrinter(onPreviewJob,onPrintSync) {
     }
     put('printerState',status.message);
     put('printerFirmware',status.firmware || '—');
+    if (status.log?.length) put('printerLog',status.log.join('\n'));
     put('levelingReport',status.levelingReport || 'No report read during this connection.');
     put('levelingSummary',status.levelingSummary || 'Read bed leveling to inspect the current mesh and Z-offset.');
     const zParts=[];

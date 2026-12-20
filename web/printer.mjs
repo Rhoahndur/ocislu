@@ -50,7 +50,7 @@ export class PrinterConnection {
     this.update=onUpdate;
     this.timing={
       settle:15000,startup:90000,quiet:1500,query:5000,
-      home:120000,level:300000,heat:600000,move:60000,
+      home:120000,level:300000,heat:600000,move:90000,
       poll:2000,stale:8000,...timing
     };
     this.session=null;
@@ -67,7 +67,8 @@ export class PrinterConnection {
       status:{
         state:'choosing',firmware:'',nozzle:null,bed:null,updated:0,
         position:null,homed:false,levelingReport:'',levelingSummary:'',
-        zOffset:null,sessionZAdjust:0,print:null,preparing:false,preparingAction:null,actionMessage:''
+        zOffset:null,sessionZAdjust:0,print:null,preparing:false,preparingAction:null,
+        actionMessage:'',log:[]
       },
       manual:false,
       liveCommands:[],
@@ -77,6 +78,11 @@ export class PrinterConnection {
     this.emit(s,{message:'Choose the printer USB serial port.'});
     s.run=this.run(s);
     await s.run;
+  }
+  note(s,text) {
+    const stamp=new Date().toTimeString().slice(0,8);
+    const next=[...(s.status.log || []),stamp+' '+text].slice(-25);
+    this.emit(s,{log:next});
   }
   async disconnect() {
     const s=this.session;
@@ -168,6 +174,7 @@ export class PrinterConnection {
         try {await s.port.close();}
         catch(e) {s.failure ||= 'Port could not close. Close this tab before reconnecting. '+e.message;}
       }
+      if (s.failure) this.note(s,'Stopped: '+s.failure);
       this.emit(s,{
         state:'disconnected',message:s.failure || 'Disconnected',
         nozzle:null,bed:null,updated:0,position:null,homed:false,
@@ -198,7 +205,9 @@ export class PrinterConnection {
           s.wait=false;
           if (s.status.state!=='startup') throw Error('Printer restarted. Reconnect to read fresh status.');
         }
+        if (/^echo:busy:/i.test(line) && s.pending?.keepAlive) s.pending.keepAlive();
         if (/^(?:Error:|!!|echo:.*(?:cold extrusion prevented|too long extrusion prevented))/i.test(line)) {
+          this.note(s,'RX '+line.slice(0,180));
           if (s.pending) {s.pending.error=line.slice(0,180);s.pending.done=true;s.pending.wake?.();}
           else throw Error('Printer reported '+line.slice(0,180));
         }
@@ -217,6 +226,7 @@ export class PrinterConnection {
           const isHeatWait=s.pending && /^M1(?:09|90)\b/.test(s.pending.command);
           if (isM105 || isHeatWait) {
             this.emit(s,{nozzle:report.nozzle,bed:report.bed,updated:Date.now(),state:'connected'});
+            if (isHeatWait && s.pending?.keepAlive) s.pending.keepAlive();
             if (isM105) s.pending.received=true;
           }
         }
@@ -504,18 +514,18 @@ export class PrinterConnection {
           step.layer?'Printing layer '+step.layer+' of '+p.totalLayers+'…':'Preparing toolpath…';
         updateProgress(phase,phaseMsg);
         const timeout=code==='M109' || code==='M190'?this.timing.heat:
-          code==='G28'?this.timing.home:
-          code==='G0' || code==='G1' || code==='M400'?this.timing.move:this.timing.query;
+          code==='G28'?this.timing.home:this.timing.move;
         await sendPrintCmd(step.command,timeout);
         if (code==='G91') p.relativeXYZ=true;
         else if (code==='G90') p.relativeXYZ=false;
         else if (code==='G28') { p.homedInJob=true; this.emit(s,{homed:true}); }
         parseCoords(step.command,p.pos,p.relativeXYZ);
         ++p.index;
-        // Keep temperatures fresh during long prints.
-        if (!p.cancelRequested && !p.pauseRequested && Date.now()-lastPoll>=this.timing.poll) {
+        // Keep temperatures fresh during long prints without timing out on full planner buffers.
+        const printPollMs=Math.max(5000,this.timing.poll);
+        if (!p.cancelRequested && !p.pauseRequested && Date.now()-lastPoll>=printPollMs) {
           lastPoll=Date.now();
-          try { await this.enqueue(s,()=>this.exchange(s,'M105',this.timing.query)); } catch {}
+          await this.enqueue(s,()=>this.exchange(s,'M105',this.timing.move));
         }
       }
       if (p.cancelRequested) {
@@ -537,9 +547,12 @@ export class PrinterConnection {
       }
     } catch(error) {
       p.active=false;
-      updateProgress('failed','Print stopped: '+error.message);
-      this.emit(s,{actionMessage:'Print stopped: '+error.message});
-      if (!signal.aborted) s.abort.abort(error);
+      const cur=p.steps[Math.min(p.index,p.steps.length-1)];
+      const detail=error.message+(cur?' (at cmd '+(p.index+1)+'/'+p.steps.length+': '+cur.command+')':'');
+      this.note(s,'Print failed: '+detail);
+      updateProgress('failed','Print stopped: '+detail);
+      this.emit(s,{actionMessage:'Print stopped: '+detail});
+      if (!signal.aborted) s.abort.abort(Error(detail));
     }
   }
   async query(s,command) {
@@ -557,7 +570,7 @@ export class PrinterConnection {
     else if (!allowed.includes(command)) throw Error('Unsupported printer command');
     const signal=s.abort.signal;
     if (signal.aborted) throw signal.reason;
-    s.pending={command,received:!['M115','M105','M114','M420 V','M851'].includes(command),done:false,lines:[],wake:null};
+    s.pending={command,received:!['M115','M105','M114','M420 V','M851'].includes(command),done:false,lines:[],wake:null,keepAlive:null};
     const writer=s.port.writable.getWriter();
     try {
       await writer.write(new TextEncoder().encode(command+'\n'));
@@ -565,9 +578,10 @@ export class PrinterConnection {
     if (!s.pending.done) {
       await new Promise((resolve,reject)=>{
         if (signal.aborted) return reject(signal.reason);
-        const onAbort=()=>{clearTimeout(timer);s.pending && (s.pending.wake=null);reject(signal.reason);};
-        const finish=()=>{signal.removeEventListener('abort',onAbort);clearTimeout(timer);s.pending && (s.pending.wake=null);resolve();};
-        const timer=setTimeout(finish,timeout);
+        const onAbort=()=>{clearTimeout(timer);if(s.pending){s.pending.wake=null;s.pending.keepAlive=null;}reject(signal.reason);};
+        const finish=()=>{signal.removeEventListener('abort',onAbort);clearTimeout(timer);if(s.pending){s.pending.wake=null;s.pending.keepAlive=null;}resolve();};
+        let timer=setTimeout(finish,timeout);
+        s.pending.keepAlive=()=>{clearTimeout(timer);timer=setTimeout(finish,timeout);};
         signal.addEventListener('abort',onAbort,{once:true});
         s.pending.wake=finish;
         if (s.pending.done) finish();
