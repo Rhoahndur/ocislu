@@ -14,15 +14,38 @@ import {$,put,pressed,fmt,checks,legend,inspect,summary} from './inspector.mjs';
 
 function startApp(assets) {
   for (const el of document.querySelectorAll('[data-icon]')) el.replaceWith(icon(el.dataset.icon));
-  setupPrinter();
   const cam=new Camera();
   const scene=$('scene'), overlay=$('overlay');
   const ctx=overlay.getContext('2d');
-  let renderer,job,playback,file,worker,sampleIndex=-1,preview=null;
+  let renderer,job,playback,file,worker,sampleIndex=-1,preview=null,livePrintName='',pendingLiveLine=0;
   let profile={dialect:'',enabled:false,x:220,y:220,z:250,origin:'corner'};
   const settings={color:0,travel:false,future:false,nozzle:true,hidden:0,selected:false};
   const source=new SourcePane($('source'),goLine);
   let sourceOverride=0,shown=0,frame=0,lastTick=0,lastUI=0,dpr=1;
+  setupPrinter(
+    (gcode,name,opts={})=>{
+      livePrintName=opts.live?name:'';
+      pendingLiveLine=opts.live?1:0;
+      if (opts.live) {
+        settings.future=true;
+        $('future').checked=true;
+        settings.nozzle=true;
+        $('nozzle').checked=true;
+      }
+      load(new File([gcode],name,{type:'text/plain'}));
+    },
+    (name,line)=>{
+      livePrintName=name;
+      pendingLiveLine=line;
+      if (!job || !playback || worker || file?.name!==name) return;
+      pause();
+      playback.mode='stack';
+      const clamped=clamp(line,1,job.lines);
+      playback.seek(job.instruction(job.byLine(clamped)).last);
+      sourceOverride=clamped;
+      schedule();
+    }
+  );
   const workerURL=URL.createObjectURL(new Blob([assets.worker],{type:'text/javascript'}));
   const binary=Uint8Array.from(atob(assets.wasm),c=>c.charCodeAt(0));
   let toastTimer;
@@ -335,6 +358,11 @@ function startApp(assets) {
           playback=new Playback(job);
           playback.rate=Number($('rate').value);
           if (reparse) playback.seek(job.byLine(previousLine));
+          else if (livePrintName && file.name===livePrintName && pendingLiveLine) {
+            playback.mode='stack';
+            playback.seek(job.instruction(job.byLine(clamp(pendingLiveLine,1,job.lines))).last);
+            sourceOverride=clamp(pendingLiveLine,1,job.lines);
+          }
           else if (index>=0 && index!==3) playback.jump(Math.round(job.layers*.84));
           settings.hidden=0;
           settings.selected=false;

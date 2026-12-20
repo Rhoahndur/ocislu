@@ -317,16 +317,24 @@ fieldset:disabled { opacity: .5; }
   #printerDialog .actions { flex-wrap: wrap; }
 }
 
-#printerDialog { max-height: 90vh; overflow-y: auto; }
-#printerPrep { border-top: 1px solid var(--edge); padding-top: 17px; margin-top: 16px; }
-.prep-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.prep-buttons button, #extrudeTest { background: var(--surface); border: 1px solid var(--line); }
+#printerDialog { width: min(540px,calc(100% - 28px)); max-height: 90vh; overflow-y: auto; }
+#printerPrep, #printerHoming, #printerPrint { border-top: 1px solid var(--edge); padding-top: 17px; margin-top: 16px; }
+#printerHoming h3, #printerPrep h3, #printerPrint h3 { margin-bottom: 10px; }
+.prep-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; }
+.prep-buttons button, #extrudeTest, .job-actions button { background: var(--surface); border: 1px solid var(--line); }
+.job-actions button.primary { background: var(--mint); color: #08121b; border-color: transparent; }
 #heatersOff { color: #ffbd9b; }
-#prepState { color: var(--mint); }
-#extrudeTest { margin-top: 12px; }
-
-#printerHoming { border-top: 1px solid var(--edge); padding-top: 17px; margin-top: 16px; }
-#printerHoming h3 { margin-bottom: 12px; }
-#homePrinter { background: var(--surface); border: 1px solid var(--line); }
+#cancelPrint { color: #ffbd9b; }
+button.danger { background: #5a1b22; color: #ffd4d8; border: 1px solid #a93b47; }
+button.danger:not(:disabled):hover { background: #7a222c; }
+#prepState, #printerHomed, #levelingSummary { color: var(--mint); }
+#extrudeTest { margin-top: 10px; }
 #printerPosition { font-size: 11px; }
-#printerHomed { color: var(--mint); }
+#levelingReport { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 var(--mono); background: var(--base); padding: 10px; border-radius: 7px; user-select: text; }
+.job-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px; margin-top: 8px; background: var(--base); border-radius: 8px; }
+.job-row small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.job-actions { display: flex; gap: 6px; flex-shrink: 0; }
+#printProgressBox { margin-top: 12px; padding: 10px; background: var(--base); border-radius: 8px; }
+#printProgress { width: 100%; height: 8px; margin: 8px 0; }
+#printPhase { color: var(--mint); margin: 4px 0 8px; }
+#wakeState { font-size: 12px; color: var(--muted); margin: 0 0 8px; }

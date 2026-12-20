@@ -173,10 +173,10 @@
   </main>
   <div id="drop" hidden>Drop a text G-code file to inspect</div>
   <dialog id="printerDialog">
-    <h2>Connect CR-10 V2</h2>
+    <h2>CR-10 V2 · USB Control &amp; Print</h2>
     <p>Connect the USB cable and select the printer's serial port. This firmware uses 250000 baud.</p>
     <label class="enable"><input type="checkbox" id="printerIdle">The printer is idle, with no running or paused print</label>
-    <p>Opening USB can reset the controller. Close the terminal diagnostic before connecting here.</p>
+    <p>Opening USB can reset the controller. Keep this session open through leveling, first-layer check, and printing.</p>
     <p id="printerState" role="status" aria-live="polite">Ready to connect</p>
     <div id="printerReadings">
       <div class="row"><span>Firmware</span><output id="printerFirmware">—</output></div>
@@ -184,27 +184,72 @@
       <div class="row"><span>Bed · actual / target</span><output id="printerBed">—</output></div>
     </div>
     <section id="printerHoming">
-      <h3>Home and establish position</h3>
+      <h3>1. Home, bed leveling &amp; Z-offset</h3>
       <label class="enable"><input type="checkbox" id="probeChecked">Bed is clear and the BLTouch self-test passed</label>
-      <p>Homing moves the head and bed. Watch the probe throughout and keep the physical power switch accessible. Disconnect does not stop motion.</p>
-      <button id="homePrinter" disabled>Home XYZ</button>
+      <p>Watch the probe during homing and leveling, and keep the physical power switch accessible. Disconnect does not stop motion.</p>
+      <div class="prep-buttons">
+        <button id="homePrinter" disabled>Home XYZ</button>
+        <button id="readLeveling" disabled>Read bed leveling</button>
+        <button id="autoLevel" disabled>Auto-level bed · G29</button>
+        <button id="enableLeveling" disabled>Enable mesh · M420 S1</button>
+      </div>
       <div class="row"><span>Reported position</span><output id="printerPosition">—</output></div>
       <p id="printerHomed">Home XYZ to establish position</p>
+      <p id="levelingSummary">Read bed leveling to inspect the current mesh and Z-offset.</p>
+      <pre id="levelingReport" tabindex="0">No report read during this connection.</pre>
+      <div class="row"><span>Probe Z-offset / live adjust</span><output id="printerZOffset">—</output></div>
+      <div class="prep-buttons">
+        <button id="zCloser" disabled>Closer −0.05 mm</button>
+        <button id="zHigher" disabled>Higher +0.05 mm</button>
+        <button id="saveSettings" disabled>Save to EEPROM · M500</button>
+      </div>
     </section>
     <section id="printerPrep">
-      <h3>Prepare PLA · 1.75 mm</h3>
-      <p>Your spool's range is 190–230°C. Start at 200°C for the nozzle. Keep hands clear of hot parts and moving gears.</p>
+      <h3>2. Prepare PLA · 1.75 mm</h3>
+      <p>Your spool's range is 190–230°C (200°C nozzle, 60°C bed). Keep hands clear of hot parts and moving gears.</p>
       <div class="prep-buttons">
         <button id="heatNozzle" disabled>Heat nozzle · 200°C</button>
         <button id="heatBed" disabled>Heat bed · 60°C</button>
-        <button id="heatersOff" disabled>Heaters off</button>
+        <button id="heatersOff" disabled>Cooldown · heaters &amp; fan off</button>
       </div>
       <label class="enable"><input type="checkbox" id="nozzleClear">The nozzle has room to extrude above the bed</label>
       <button id="extrudeTest" disabled>Test extrusion · 5 mm</button>
       <p id="prepState" role="status" aria-live="polite">Connect and wait for fresh temperatures to prepare the printer.</p>
-      <p>Disconnecting does not turn off heaters. Use Heaters off when finished and stay with the printer while heating. If it behaves unexpectedly, use its physical power switch.</p>
     </section>
-    <p>Temperatures refresh every few seconds. Print replay runs independently of the physical printer.</p>
+    <section id="printerPrint">
+      <h3>3. Print locally generated jobs over USB</h3>
+      <p>Ocislu generates CR-10 V2 PLA G-code locally (200°C nozzle, 60°C bed, purge line, 0.2 mm layers) — no external slicer needed.</p>
+      <label class="enable"><input type="checkbox" id="useBedMesh" checked>Enable bed leveling mesh at print start (M420 S1)</label>
+      <div class="job-row">
+        <div><strong>First-layer test</strong><small>1 layer · 40×40 mm frame + 20×20 mm center patch</small></div>
+        <div class="job-actions">
+          <button id="previewFirstLayer">Preview</button>
+          <button id="downloadFirstLayer">Save .gcode</button>
+          <button id="printFirstLayer" class="primary" disabled>Print test</button>
+        </div>
+      </div>
+      <div class="job-row">
+        <div><strong>SundAI stencil</strong><small>4 layers · 40×40×0.8 mm through-cut stencil</small></div>
+        <div class="job-actions">
+          <button id="previewSundai">Preview</button>
+          <button id="downloadSundai">Save .gcode</button>
+          <button id="printSundai" class="primary" disabled>Print SundAI</button>
+        </div>
+      </div>
+      <div id="printProgressBox">
+        <div class="row"><strong id="printJobName">No active USB print</strong><output id="printStats">Idle</output></div>
+        <progress id="printProgress" max="100" value="0"></progress>
+        <p id="printPhase" role="status" aria-live="polite">Start the first-layer test first, inspect adhesion, then print the SundAI stencil.</p>
+        <p id="wakeState">USB prints keep the screen awake while the lid stays open. For lid-closed printing, use Save .gcode on an SD card.</p>
+        <div class="prep-buttons">
+          <button id="pausePrint" disabled>Pause</button>
+          <button id="resumePrint" disabled>Resume</button>
+          <button id="cancelPrint" disabled>Cancel print</button>
+          <button id="emergencyStop" class="danger" disabled>Emergency stop · M112</button>
+        </div>
+      </div>
+      <p>Stay with the printer while heating or printing. USB M112 may wait behind buffered moves; always keep the physical power switch within reach.</p>
+    </section>
     <div class="actions">
       <button id="printerClose">Close panel</button>
       <button id="printerStop">Disconnect</button>

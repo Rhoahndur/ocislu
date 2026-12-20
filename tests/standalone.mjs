@@ -109,10 +109,22 @@ await settle();
 get('connectPrinter').click();
 assert.equal(get('printerDialog').open,true);
 assert.equal(get('printerStart').disabled,true);
-for(const id of ['heatNozzle','heatBed','heatersOff','extrudeTest','homePrinter']) assert.equal(get(id).disabled,true);
+for(const id of ['heatNozzle','heatBed','heatersOff','extrudeTest','homePrinter','readLeveling',
+  'autoLevel','enableLeveling','zCloser','zHigher','saveSettings',
+  'printFirstLayer','printSundai','pausePrint','resumePrint','cancelPrint','emergencyStop'])
+  assert.equal(get(id).disabled,true);
 assert.ok(get('printerState').textContent.includes('Web Serial'));
-get('printerClose').click();
+get('previewFirstLayer').click();
 assert.equal(get('printerDialog').open,false);
+await settle();
+assert.equal(get('filename').textContent,'CR10V2-first-layer-test.gcode');
+assert.equal(get('layer').value,1);
+get('connectPrinter').click();
+get('previewSundai').click();
+await settle();
+assert.equal(get('filename').textContent,'CR10V2-SundAI-stencil.gcode');
+assert.equal(get('layer').value,4);
+get('sampleList').children[3].click(); await settle();
 assert.ok(!get('error').open,get('reason').textContent);
 assert.equal(get('filename').textContent,'SundAI ice cream.gcode');
 assert.equal(get('layer').value,4);
