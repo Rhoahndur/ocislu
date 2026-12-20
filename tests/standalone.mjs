@@ -107,7 +107,7 @@ function choose(data,name) {
 runInNewContext(script,box);
 await settle();
 get('connectPrinter').click();
-assert.equal(get('printerDialog').open,true);
+assert.equal(get('printerPanel').hidden,false);
 assert.equal(get('printerStart').disabled,true);
 for(const id of ['heatNozzle','heatBed','heatersOff','extrudeTest','homePrinter','readLeveling',
   'autoLevel','enableLeveling','zCloser','zHigher','saveSettings',
@@ -115,15 +115,16 @@ for(const id of ['heatNozzle','heatBed','heatersOff','extrudeTest','homePrinter'
   assert.equal(get(id).disabled,true);
 assert.ok(get('printerState').textContent.includes('Web Serial'));
 get('previewFirstLayer').click();
-assert.equal(get('printerDialog').open,false);
 await settle();
+assert.equal(get('printerPanel').hidden,false);
 assert.equal(get('filename').textContent,'CR10V2-first-layer-test.gcode');
 assert.equal(get('layer').value,1);
-get('connectPrinter').click();
 get('previewSundai').click();
 await settle();
 assert.equal(get('filename').textContent,'CR10V2-SundAI-badge.gcode');
 assert.equal(get('layer').value,5);
+get('inspectTab').click();
+assert.equal(get('printerPanel').hidden,true);
 get('sampleList').children[3].click(); await settle();
 assert.ok(!get('error').open,get('reason').textContent);
 assert.equal(get('filename').textContent,'SundAI ice cream.gcode');

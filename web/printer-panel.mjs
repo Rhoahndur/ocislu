@@ -2,7 +2,7 @@ import {PrinterConnection} from './printer.mjs';
 import {firstLayerTestJob,sundaiPrintJob} from './print-jobs.mjs';
 import {$,put} from './inspector.mjs';
 
-export function setupPrinter(onPreviewJob,onPrintSync) {
+export function setupPrinter(onPreviewJob,onPrintSync,onShowPrinter) {
   const serial=globalThis.navigator?.serial;
   let latest, wakeLock=null;
   function currentJob(kind) {
@@ -126,8 +126,7 @@ export function setupPrinter(onPreviewJob,onPrintSync) {
     else if (status.state==='connected') put('prepState','Ready. Inspect leveling, test extrusion if needed, or start the first-layer test.');
     else put('prepState','Preparation unavailable until fresh temperatures are received.');
   });
-  $('connectPrinter').onclick=()=>$('printerDialog').showModal();
-  $('printerClose').onclick=()=>$('printerDialog').close();
+  $('connectPrinter').onclick=()=>{ if (onShowPrinter) onShowPrinter(); };
   $('printerStart').disabled=!serial;
   if (!serial) put('printerState','Web Serial is unavailable here. Use desktop Chrome, or enable Web Serial in your browser.');
   $('printerStart').onclick=()=>{
@@ -162,11 +161,11 @@ export function setupPrinter(onPreviewJob,onPrintSync) {
 
   $('previewFirstLayer').onclick=()=>{
     const job=currentJob('first-layer');
-    if (onPreviewJob) { $('printerDialog').close(); onPreviewJob(job.gcode,job.name); }
+    if (onPreviewJob) onPreviewJob(job.gcode,job.name);
   };
   $('previewSundai').onclick=()=>{
     const job=currentJob('sundai');
-    if (onPreviewJob) { $('printerDialog').close(); onPreviewJob(job.gcode,job.name); }
+    if (onPreviewJob) onPreviewJob(job.gcode,job.name);
   };
   $('downloadFirstLayer').onclick=()=>saveGcode(currentJob('first-layer'));
   $('downloadSundai').onclick=()=>saveGcode(currentJob('sundai'));

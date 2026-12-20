@@ -17,7 +17,8 @@ function startApp(assets) {
   const cam=new Camera();
   const scene=$('scene'), overlay=$('overlay');
   const ctx=overlay.getContext('2d');
-  let renderer,job,playback,file,worker,sampleIndex=-1,preview=null,livePrintName='',pendingLiveLine=0;
+  let renderer,job,playback,file,worker,sampleIndex=-1,preview=null;
+  let livePrintName='',liveHorizonLine=0,liveActive=false,liveTick=0;
   let profile={dialect:'',enabled:false,x:220,y:220,z:250,origin:'corner'};
   const settings={color:0,travel:false,future:false,nozzle:true,hidden:0,selected:false};
   const source=new SourcePane($('source'),goLine);
@@ -25,7 +26,9 @@ function startApp(assets) {
   setupPrinter(
     (gcode,name,opts={})=>{
       livePrintName=opts.live?name:'';
-      pendingLiveLine=opts.live?1:0;
+      liveHorizonLine=opts.live?1:0;
+      liveActive=!!opts.live;
+      liveTick=0;
       if (opts.live) {
         settings.future=true;
         $('future').checked=true;
@@ -34,17 +37,27 @@ function startApp(assets) {
       }
       load(new File([gcode],name,{type:'text/plain'}));
     },
-    (name,line)=>{
+    (name,line,state)=>{
       livePrintName=name;
-      pendingLiveLine=line;
+      liveHorizonLine=line;
+      const streaming=['heating','homing','printing','pausing','resuming'].includes(state);
+      liveActive=streaming;
+      if (!streaming) liveTick=0;
       if (!job || !playback || worker || file?.name!==name) return;
       pause();
       playback.mode='stack';
       const clamped=clamp(line,1,job.lines);
-      playback.seek(job.instruction(job.byLine(clamped)).last);
-      sourceOverride=clamped;
+      const horizon=job.instruction(job.byLine(clamped)).last;
+      if (state==='completed') {
+        playback.seek(job.count-1);
+        sourceOverride=job.lines;
+      } else if (playback.i>horizon) {
+        playback.seek(horizon);
+        sourceOverride=clamped;
+      }
       schedule();
-    }
+    },
+    ()=>panel('printer')
   );
   const workerURL=URL.createObjectURL(new Blob([assets.worker],{type:'text/javascript'}));
   const binary=Uint8Array.from(atob(assets.wasm),c=>c.charCodeAt(0));
@@ -107,9 +120,31 @@ function startApp(assets) {
     }
     if (!job) return;
     const p=playback;
+    let pacingLive=false;
     if (p.playing) {
       if (lastTick) p.advance(Math.min(.25,(now-lastTick)/1000));
       lastTick=now;
+    } else if (liveActive && file?.name===livePrintName && liveHorizonLine) {
+      const horizon=job.instruction(job.byLine(clamp(liveHorizonLine,1,job.lines))).last;
+      if (p.i<horizon) {
+        // Pace the 3D nozzle at 1x real commanded speed behind Marlin's ~16-move planner buffer.
+        const maxLag=16;
+        if (horizon-p.i>maxLag+4) {
+          p.seek(horizon-maxLag);
+          liveTick=now;
+        } else if (liveTick) {
+          const prevRate=p.rate;
+          p.rate=1;
+          p.advance(Math.min(.25,(now-liveTick)/1000));
+          p.rate=prevRate;
+          if (p.i>horizon) p.seek(horizon);
+        }
+        liveTick=now;
+        sourceOverride=job.line(p.i);
+        pacingLive=p.i<horizon;
+      } else {
+        liveTick=0;
+      }
     }
     renderer.draw(cam,viewState(),dpr);
     if (settings.nozzle && p.mode!=='below') drawNozzle(ctx,cam,job.point(p.i,p.fraction));
@@ -119,7 +154,7 @@ function startApp(assets) {
     ctx.restore();
     pressed($('view3d'),!cam.top);
     pressed($('viewTop'),cam.top);
-    if (!p.playing || now-lastUI>=50) {
+    if (!p.playing && !pacingLive || now-lastUI>=50) {
       lastUI=now;
       const line=sourceOverride || job.line(p.i);
       inspect(p,settings,line);
@@ -128,7 +163,7 @@ function startApp(assets) {
         source.show(line).catch(()=>toast('Cannot read source. Reopen this file.'));
       }
     }
-    if (p.playing) schedule();
+    if (p.playing || pacingLive) schedule();
   }
   function pause() {
     if (playback) playback.playing=false;
@@ -162,16 +197,20 @@ function startApp(assets) {
       panel(false);
     });
   }
-  function panel(showChecks) {
-    $('inspect').hidden=showChecks;
-    $('checks').hidden=!showChecks;
-    pressed($('inspectTab'),!showChecks);
-    pressed($('checksTab'),showChecks);
+  function panel(tab) {
+    const mode=tab===true?'checks':tab===false?'inspect':tab;
+    $('inspect').hidden=mode!=='inspect';
+    $('checks').hidden=mode!=='checks';
+    $('printerPanel').hidden=mode!=='printer';
+    pressed($('inspectTab'),mode==='inspect');
+    pressed($('checksTab'),mode==='checks');
+    pressed($('printerTab'),mode==='printer');
     shown=0;
     schedule();
   }
-  $('inspectTab').onclick=()=>panel(false);
-  $('checksTab').onclick=()=>panel(true);
+  $('inspectTab').onclick=()=>panel('inspect');
+  $('checksTab').onclick=()=>panel('checks');
+  $('printerTab').onclick=()=>panel('printer');
   function view(top) {
     if (!job || worker) return;
     cam.view(top); cam.fit(job); schedule();
@@ -358,10 +397,10 @@ function startApp(assets) {
           playback=new Playback(job);
           playback.rate=Number($('rate').value);
           if (reparse) playback.seek(job.byLine(previousLine));
-          else if (livePrintName && file.name===livePrintName && pendingLiveLine) {
+          else if (livePrintName && file.name===livePrintName && liveHorizonLine) {
             playback.mode='stack';
-            playback.seek(job.instruction(job.byLine(clamp(pendingLiveLine,1,job.lines))).last);
-            sourceOverride=clamp(pendingLiveLine,1,job.lines);
+            playback.seek(0);
+            sourceOverride=1;
           }
           else if (index>=0 && index!==3) playback.jump(Math.round(job.layers*.84));
           settings.hidden=0;
@@ -378,7 +417,7 @@ function startApp(assets) {
           summary(job,index>=0);
           checks(job,profile,goLine);
           legend(job,settings,schedule);
-          if (!reparse) panel(false);
+          if (!reparse && $('printerPanel').hidden) panel('inspect');
           cam.view(!!samples[index]?.top);
           cam.fit(job);
           schedule();
