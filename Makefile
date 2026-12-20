@@ -39,3 +39,8 @@ bench: all
 sanitize: | build
 	$(CXX) -std=c++20 -O1 -g -fsanitize=address,undefined tests/engine.cpp -o build/checked
 	build/checked
+
+.PHONY: graphics
+graphics: all
+	node tests/render.mjs
+	python3 tests/offscreen.py "$(ANGLE_DIR)"
