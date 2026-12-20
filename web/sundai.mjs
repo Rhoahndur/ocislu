@@ -37,8 +37,9 @@ function sundaiInside(x,y,ring) {
 }
 export function sundaiEngraved(x,y) {
   // Keep the original lettering and curves in their 60-unit design space.
+  // Use 2x wider cone/scoop cutout slots (~1.7 mm) for clean 0.4 mm nozzle prints.
   x*=1.5;y*=1.5;
-  if (sundaiDistance(x,y,sundaiCone)<=.65 || sundaiDistance(x,y,sundaiScoop)<=.65) return true;
+  if (sundaiDistance(x,y,sundaiCone)<=1.3 || sundaiDistance(x,y,sundaiScoop)<=1.3) return true;
   let inside=false;
   for(const ring of sundaiLetters) if (sundaiInside(x,y,ring)) inside=!inside;
   return inside;
@@ -82,8 +83,8 @@ export function sundaiGrid() {
     if(target<0)break;
     for(let k=target;k>=0;k=parents[k]){
       const x=k%n,y=Math.floor(k/n);
-      for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++)
-        if(dx*dx+dy*dy<=9 && x+dx>=0 && x+dx<n && y+dy>=0 && y+dy<n)
+      for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++)
+        if(dx*dx+dy*dy<=16 && x+dx>=0 && x+dx<n && y+dy>=0 && y+dy<n)
           cells[(y+dy)*n+x+dx]=1;
     }
   }
