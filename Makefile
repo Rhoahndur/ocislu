@@ -22,6 +22,7 @@ test: build/engine-test all
 	node tests/import.mjs
 	node tests/playback.mjs
 	node tests/render.mjs
+	node tests/standalone.mjs
 
 build/ocislu: core/cli.cpp $(CORE) | build
 	$(CXX) $(FLAGS) $< -o $@
