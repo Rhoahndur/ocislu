@@ -62,6 +62,9 @@ test-serial: build/cr10-check build/serial-test
 	build/cr10-check --self-test
 	build/serial-test
 
-.PHONY: sundai-model
+.PHONY: sundai-model print-files
 sundai-model:
 	node tools/sundai-model.mjs
+
+print-files:
+	node tools/export-print-jobs.mjs
