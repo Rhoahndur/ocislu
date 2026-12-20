@@ -42,6 +42,7 @@ cam.width=1024; cam.height=768;
 const sample=samples[Number(process.argv[2])||0];
 const file=new File([sample.make()],'sample.gcode');
 const job=new Job(await importJob(file,{},binary,issues));
+if (sample.top) cam.view(true);
 cam.fit(job);
 renderer.upload(job);
 const state={first:0,last:job.count-1,i:job.last(Math.round(job.layers*.84)),fraction:1,hidden:0,

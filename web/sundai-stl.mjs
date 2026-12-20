@@ -5,7 +5,8 @@ const {n,cells}=sundaiGrid(),p=sundaiPitch;
 const triangles=[];
 function quad(a,b,c,d) {triangles.push([a,b,c],[a,c,d]);}
 for(let y=0;y<n;y++) for(let x=0;x<n;x++) {
-  const high=cells[y*n+x],z=high?sundaiThickness:sundaiBacking;
+  const high=cells[y*n+x],z=sundaiThickness;
+  if(!high)continue;
   const a=x*p,b=y*p,c=a+p,d=b+p;
   quad([a,b,z],[c,b,z],[c,d,z],[a,d,z]);
   quad([a,d,0],[c,d,0],[c,b,0],[a,b,0]);
@@ -18,13 +19,13 @@ for(let y=0;y<n;y++) for(let x=0;x<n;x++) {
   for(const edge of edges) {
     const {a,b}=edge;
     const wall=(lo,hi)=>quad([...a,lo],[...b,lo],[...b,hi],[...a,hi]);
-    if(edge.outside) wall(0,sundaiBacking);
-    if(high && (edge.outside||edge.low)) wall(sundaiBacking,sundaiThickness);
+
+    if(high && (edge.outside||edge.low)) wall(0,sundaiThickness);
   }
 }
 const result=new Uint8Array(84+triangles.length*50);
 const view=new DataView(result.buffer);
-result.set(new TextEncoder().encode('Ocislu SundAI engraved plaque; millimeters; 60x60x2; backing 1.2'));
+result.set(new TextEncoder().encode('Ocislu SundAI stencil; millimeters; 40x40x0.8; four layers; through cuts'));
 view.setUint32(80,triangles.length,true);
 let offset=84;
 for(const tri of triangles) {

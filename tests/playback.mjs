@@ -10,7 +10,7 @@ async function load(s) {
 }
 for (const [idx,sample] of samples.entries()) {
   const job=await load(sample.make());
-  assert.equal(job.layers,[288,90,80,10][idx]);
+  assert.equal(job.layers,[288,90,80,4][idx]);
   assert.equal(job.warnings.length,0);
   const p=new Playback(job);
   assert.equal(p.progress,1);
@@ -25,20 +25,22 @@ for (const [idx,sample] of samples.entries()) {
   assert.equal(job.line(p.i),line);
   assert.deepEqual(job.point(p.i,p.fraction),point);
   p.step(1); assert.equal(p.fraction,1);
-  p.jump(10); assert.equal(p.layer,10);
-  p.mode='below'; assert.equal(p.last,job.last(9));
-  p.mode='solo'; assert.equal(p.first,job.first(10));
-  assert.equal(p.last,job.last(10));
-  p.setRange(2,9);
+  const layer=Math.min(10,job.layers);
+  p.jump(layer); assert.equal(p.layer,layer);
+  p.mode='below'; assert.equal(p.last,job.last(layer-1));
+  p.mode='solo'; assert.equal(p.first,job.first(layer));
+  assert.equal(p.last,job.last(layer));
+  const high=Math.min(9,job.layers);
+  p.setRange(2,high);
   assert.equal(p.progress,1);
-  assert.equal(p.layer,9);
+  assert.equal(p.layer,high);
   p.scrub(0);
   assert.equal(p.layer,2);
   assert.equal(p.fraction,0);
   p.advance(1e6);
   assert.equal(p.progress,1);
   assert.equal(p.playing,false);
-  assert.equal(p.layer,9);
+  assert.equal(p.layer,high);
 }
 const zero=new Playback(await load('G1 X1 Y1 Z1\nG1 X2 E1\nG1 X3 E2'));
 zero.toggle();

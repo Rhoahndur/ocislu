@@ -1,6 +1,6 @@
 import {sundaiLetters} from './sundai-letters.mjs';
 
-export const sundaiSize=60, sundaiThickness=2, sundaiBacking=1.2, sundaiPitch=.25;
+export const sundaiSize=40, sundaiThickness=.8, sundaiBacking=0, sundaiPitch=.2;
 export const sundaiCone=[[16,32],[30,10],[44,32]];
 // Scoop contour with a rounded crown and scalloped lower edge.
 export const sundaiScoop=[];
@@ -36,22 +36,57 @@ function sundaiInside(x,y,ring) {
   return inside;
 }
 export function sundaiEngraved(x,y) {
-  const border=Math.min(Math.abs(x-2.5),Math.abs(x-57.5));
-  if (y>=2 && y<=58 && border<=.5) return true;
-  if (x>=2 && x<=58 && Math.min(Math.abs(y-2.5),Math.abs(y-57.5))<=.5) return true;
-  if (sundaiDistance(x,y,sundaiCone)<=.5 || sundaiDistance(x,y,sundaiScoop)<=.5) return true;
+  // Keep the original lettering and curves in their 60-unit design space.
+  x*=1.5;y*=1.5;
+  if (sundaiDistance(x,y,sundaiCone)<=.65 || sundaiDistance(x,y,sundaiScoop)<=.65) return true;
   let inside=false;
   for(const ring of sundaiLetters) if (sundaiInside(x,y,ring)) inside=!inside;
   return inside;
 }
 
-// Height field shared by the STL export and the sample preview.
+// Solid footprint shared by the STL export and the sample preview.
 let sundaiGridCache;
 export function sundaiGrid() {
   if(sundaiGridCache) return sundaiGridCache;
   const n=Math.round(sundaiSize/sundaiPitch), cells=new Uint8Array(n*n);
   for(let y=0;y<n;y++) for(let x=0;x<n;x++)
     cells[y*n+x]=sundaiEngraved((x+.5)*sundaiPitch,(y+.5)*sundaiPitch)?0:1;
+  // Join enclosed islands (cone, scoop and letter counters) to the main
+  // sheet with 1.2 mm stencil bridges along the shortest grid path.
+  function mainRegion() {
+    const seen=new Uint8Array(n*n),queue=[];
+    for(let i=0;i<cells.length;i++) {
+      if(!cells[i] || seen[i])continue;
+      const part=[i];seen[i]=1;
+      for(let j=0;j<part.length;j++){
+        const k=part[j],x=k%n,y=Math.floor(k/n);
+        for(const next of [x? k-1:-1,x<n-1?k+1:-1,y?k-n:-1,y<n-1?k+n:-1])
+          if(next>=0 && cells[next] && !seen[next]){seen[next]=1;part.push(next);}
+      }
+      if(part.length>queue.length){queue.length=0;queue.push(...part);}
+    }
+    return queue;
+  }
+  while(true) {
+    const main=mainRegion(),parents=new Int32Array(n*n).fill(-2),queue=main.slice();
+    for(const k of main)parents[k]=-1;
+    let target=-1;
+    for(let j=0;j<queue.length && target<0;j++){
+      const k=queue[j],x=k%n,y=Math.floor(k/n);
+      for(const next of [x?k-1:-1,x<n-1?k+1:-1,y?k-n:-1,y<n-1?k+n:-1]){
+        if(next<0 || parents[next]!==-2)continue;
+        parents[next]=k;queue.push(next);
+        if(cells[next]){target=next;break;}
+      }
+    }
+    if(target<0)break;
+    for(let k=target;k>=0;k=parents[k]){
+      const x=k%n,y=Math.floor(k/n);
+      for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++)
+        if(dx*dx+dy*dy<=9 && x+dx>=0 && x+dx<n && y+dy>=0 && y+dy<n)
+          cells[(y+dy)*n+x+dx]=1;
+    }
+  }
   // Prevent diagonal-only contacts in the upper relief. These would create
   // nonmanifold vertical edges in a cell extrusion.
   let changed=true;
@@ -61,8 +96,8 @@ export function sundaiGrid() {
     const i=y*n+x,a=cells[i],b=cells[i+1],c=cells[i+n],d=cells[i+n+1];
     if (a===d && b===c && a!==b) {
       changed=true;
-      if(a) cells[i]=0;
-      else cells[i+1]=0;
+      if(a) cells[i+1]=1;
+      else cells[i]=1;
     }
   }
   }
@@ -77,29 +112,33 @@ export function sundaiHigh(x,y) {
 
 export function sundaiPreview() {
   const rows=['; Ocislu preview only. Slice the supplied STL before printing.',
-    '; SundAI plaque 60 x 60 x 2 mm; engraved 0.8 mm; solid backing 1.2 mm',
-    ';FLAVOR:Marlin','G21','G90','M83','G92 E0','G0 X120 Y120 Z0.2 F900'];
-  const width=.4,h=.2,origin=120;
-  for(let layer=0;layer<10;layer++) {
+    '; SundAI stencil 40 x 40 x 0.8 mm; four layers; through cutouts',
+    ';FLAVOR:Marlin','G21','G90','M83','G92 E0','G0 X130 Y130 Z0.2 F900'];
+  const width=.4,h=.2,origin=130,{n}=sundaiGrid();
+  let last=[0,0];
+  for(let layer=0;layer<4;layer++) {
     rows.push(';LAYER:'+layer,';WIDTH:0.4','G0 Z'+((layer+1)*h).toFixed(2)+' F900',';TYPE:SKIN');
-    const surface=layer>=6,vertical=!!(layer%2);
-    let path=0;
-    for(let row=0;row<150;row++) {
-      const v=(row+.5)*width;
+    const vertical=!!(layer%2);
+    for(let row=0;row<100;row++) {
+      const v=row*width+sundaiPitch/2,runs=[];
       let from=null;
-      for(let col=0;col<=240;col++) {
+      for(let col=0;col<=n;col++) {
         const u=(col+.5)*sundaiPitch;
-        const high=col<240 && (!surface || sundaiHigh(vertical?v:u,vertical?u:v));
-        if(high && from===null) from=col*sundaiPitch;
-        if(!high && from!==null) {
-          const to=col*sundaiPitch;
-          let a=vertical?[v,from]:[from,v],b=vertical?[v,to]:[to,v];
-          if(path++%2) [a,b]=[b,a];
-          const start=a.map(q=>(origin+q).toFixed(3)),end=b.map(q=>(origin+q).toFixed(3));
-          rows.push('G1 E-0.6 F1800','G0 X'+start[0]+' Y'+start[1]+' F6000',
-            'G1 E0.6 F1800','G1 X'+end[0]+' Y'+end[1]+' E'+((to-from)*width*h/2.40528).toFixed(5)+' F1800');
-          from=null;
-        }
+        const high=col<n && sundaiHigh(vertical?v:u,vertical?u:v);
+        if(high && from===null)from=col*sundaiPitch;
+        if(!high && from!==null){runs.push([from,col*sundaiPitch]);from=null;}
+      }
+      if(row%2)runs.reverse();
+      for(const run of runs){
+        let [from,to]=row%2?[run[1],run[0]]:run;
+        const a=vertical?[v,from]:[from,v],b=vertical?[v,to]:[to,v];
+        const retract=Math.hypot(a[0]-last[0],a[1]-last[1])>2;
+        if(retract)rows.push('G1 E-0.6 F1800');
+        rows.push('G0 X'+(origin+a[0]).toFixed(3)+' Y'+(origin+a[1]).toFixed(3)+' F6000');
+        if(retract)rows.push('G1 E0.6 F1800');
+        rows.push('G1 X'+(origin+b[0]).toFixed(3)+' Y'+(origin+b[1]).toFixed(3)+
+          ' E'+(Math.abs(to-from)*width*h/2.40528).toFixed(5)+' F2400');
+        last=b;
       }
     }
   }
