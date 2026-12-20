@@ -22,6 +22,7 @@ test: build/engine-test all
 	node tests/import.mjs
 	node tests/matrix.mjs
 	node tests/printer.mjs
+	node tests/print-jobs.mjs
 	node tests/sundai.mjs
 	node tests/playback.mjs
 	node tests/render.mjs
