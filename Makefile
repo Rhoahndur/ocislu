@@ -20,6 +20,7 @@ build/engine-test: tests/engine.cpp $(CORE) | build
 test: build/engine-test all
 	build/engine-test
 	node tests/import.mjs
+	node tests/render.mjs
 
 build/ocislu: core/cli.cpp $(CORE) | build
 	$(CXX) $(FLAGS) $< -o $@

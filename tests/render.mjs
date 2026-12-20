@@ -1,0 +1,52 @@
+// Record real renderer inputs for optional offscreen OpenGL ES checks.
+import {writeFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import {binary,issues} from '../tools/shared.mjs';
+import {importJob} from '../web/import.mjs';
+import {Job} from '../web/job.mjs';
+import {samples} from '../web/samples.mjs';
+import {Camera} from '../web/camera.mjs';
+import {Renderer} from '../web/renderer.mjs';
+
+const calls = [];
+const gl = {
+  drawingBufferWidth:1024,drawingBufferHeight:768,
+  ARRAY_BUFFER:34962, STATIC_DRAW:35044, DITHER:3024, SRC_ALPHA:770, ONE_MINUS_SRC_ALPHA:771,
+  LEQUAL:515, VERTEX_SHADER:35633, FRAGMENT_SHADER:35632, FLOAT:5126, UNSIGNED_INT:5125,
+  TRIANGLES:4, TRIANGLE_STRIP:5, SCISSOR_TEST:3089, COLOR_BUFFER_BIT:16384,
+  DEPTH_BUFFER_BIT:256, DEPTH_TEST:2929, BLEND:3042, RGBA:6408, UNSIGNED_BYTE:5121,
+  OUT_OF_MEMORY:1285,
+  getError:()=>0, getShaderParameter:()=>true, getProgramParameter:()=>true,
+  getUniformLocation:(p,name)=>name,
+};
+let serial=0;
+const api = new Proxy(gl,{get:(target,key)=>target[key]??((...args)=>{
+  if (key.startsWith('create')) {
+    calls.push([key,++serial,...args]);
+    return serial;
+  }
+  if (key==='bufferData') {
+    const name='build/vertices-'+calls.length+'.bin';
+    writeFileSync(name,args[1]);
+    args[1]=name;
+  }
+  calls.push([key,...args]);
+})});
+const renderer = new Renderer({getContext:()=>api});
+const cam=new Camera();
+cam.width=1024; cam.height=768;
+const sample=samples[Number(process.argv[2])||0];
+const file=new File([sample.make()],'sample.gcode');
+const job=new Job(await importJob(file,{},binary,issues));
+cam.fit(job);
+renderer.upload(job);
+const state={first:0,last:job.count-1,i:job.last(Math.round(job.layers*.84)),fraction:1,hidden:0,
+  color:0,selected:false,travel:false,future:false};
+const pos=cam.project(job.point(state.i));
+assert.ok(pos[0]>0 && pos[0]<1024 && pos[1]>0 && pos[1]<768);
+renderer.draw(cam,state,1);
+calls.push(['snapshot']);
+renderer.draw(cam,state,1,[Math.floor(pos[0]),767-Math.floor(pos[1])]);
+assert.ok(calls.some(c=>c[0]==='drawArraysInstanced' && c[4]===state.i+1));
+writeFileSync('build/graphics.json',JSON.stringify(calls));
+console.log('Camera, buffer and draw checks passed. Projected tip:',pos.slice(0,2));

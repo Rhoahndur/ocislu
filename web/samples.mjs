@@ -41,7 +41,7 @@ function vessel() {
     const r=29 + 9*Math.sin(Math.PI*(1.57*t+.04)) + 10*t*t*t;
     const ring=[];
     for (let j=0;j<steps;j++) {
-      const a = j*2*Math.PI/steps-.17;
+      const a = (j-Math.round(1.45*t*steps/(2*Math.PI)))*2*Math.PI/steps-.17+1.45*t;
       const phase = 14*(a-1.45*t);
       const radius = r + (2.8*Math.cos(phase)+.46*Math.cos(phase*2))*(.58+.42*Math.sin(Math.PI*t));
       ring.push([110+radius*Math.cos(a),110+radius*Math.sin(a)]);
