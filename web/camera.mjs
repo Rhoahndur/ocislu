@@ -50,8 +50,10 @@ export class Camera {
     const r=this.right, u=this.up;
     let left=Infinity, bottom=Infinity, right=-Infinity, top=-Infinity;
     const f=job.f;
+    const model=job.stats.deposits>job.stats.features[8];
     for (let i=0;i<job.count;i++) {
-      if (!includeTravel && job.stats.deposits && job.kind(i)!==1) continue;
+      if (!includeTravel && job.stats.deposits &&
+          (job.kind(i)!==1 || (model && job.feature(i)===8))) continue;
       for (let j=i*14+2;j<i*14+8;j+=3) {
         const x=f[j]-this.center[0], y=f[j+1]-this.center[1], z=f[j+2]-this.center[2];
         const h=x*r[0]+y*r[1], v=x*u[0]+y*u[1]+z*u[2];

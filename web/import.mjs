@@ -65,6 +65,8 @@ export async function importJob(file, options, binary, issues, report = () => {}
   checkFormat(header,file.name);
   const footer = file.size > CHUNK ? await file.slice(Math.max(CHUNK,file.size-CHUNK)).text() : '';
   const meta = detect(new TextDecoder().decode(header)+'\n'+footer, options.dialect);
+  if (/ultigcode|volumetric/i.test(meta.flavor || ''))
+    throw Error('Volumetric flavor detected. Export linear filament distances in millimeters.');
   const {stats,add} = statistics();
   const warnings = new Map(), batches = collector(5_000_000*STRIDE), indexes = collector(4*12_000_001);
   const offsets = new Uint32Array(CHUNK);

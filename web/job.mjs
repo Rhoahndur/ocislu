@@ -53,7 +53,7 @@ export class Job {
 // Collect facts as each batch arrives. Do not trust slicer metadata for geometry.
 export function statistics() {
   const bounds = [Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
-  const all = bounds.slice();
+  const all = bounds.slice(), custom = bounds.slice();
   const stats = {bounds, all, count: 0, filament: 0, travel: 0, deposits: 0, maxSpeed: 0,
     kinds: Array(kinds.length).fill(0), features: Array(features.length).fill(0)};
   function extend(box,f,j) {
@@ -73,7 +73,10 @@ export function statistics() {
       ++stats.kinds[kind];
       extend(all,f,j+2);
       if (kind === 1) {
-        extend(bounds,f,j+2);
+        // Marked purge lines can span the whole bed. Fit and measure the
+        // actual model when other paths exist, but keep all moves available.
+        extend((u[j+13]>>>8)===8 ? custom : bounds,f,j+2);
+        stats.bounds = Number.isFinite(bounds[0]) ? bounds : custom;
         ++stats.deposits;
         ++stats.features[u[j+13]>>>8];
         stats.filament += f[j+8];

@@ -72,6 +72,7 @@ for (const [idx,key] of [[1,'bracket'],[2,'cube']]) {
       assert.equal(job.stats.deposits,ref.stats.deposits+1,name);
       assert.ok(Math.abs(job.stats.filament-ref.stats.filament-1)<.001,name);
       assert.equal(job.stats.features[8],1,name);
+      assert.deepEqual(job.stats.bounds,ref.stats.bounds,name);
       assert.ok(job.stats.features[1]>0 && job.stats.features[2]>0 && job.stats.features[3]>0);
       if (key==='bracket') {
         assert.ok(job.stats.features[5]>0);
