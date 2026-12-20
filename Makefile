@@ -44,3 +44,17 @@ sanitize: | build
 graphics: all
 	node tests/render.mjs
 	python3 tests/offscreen.py "$(ANGLE_DIR)"
+
+# macOS USB serial diagnostics are separate from the portable viewer.
+.PHONY: serial test-serial
+serial: build/cr10-check
+
+build/cr10-check: tools/cr10-check.cpp | build
+	$(CXX) $(FLAGS) $< -o $@
+
+build/serial-test: tests/serial.cpp tools/cr10-check.cpp | build
+	$(CXX) $(FLAGS) -pthread $< -o $@
+
+test-serial: build/cr10-check build/serial-test
+	build/cr10-check --self-test
+	build/serial-test

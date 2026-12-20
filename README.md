@@ -58,3 +58,5 @@ make bench
 The CLI streams a summary and writes interpretation notes to stderr. It defaults to Marlin. Use `--klipper` explicitly for that dialect. Use `-` for stdin. The internal `--raw` output is the native binary move layout for parity tests, not a printer file.
 
 The C++20 engine in [core/engine.hpp](core/engine.hpp) builds for both native arm64 and WebAssembly. The worker parses bounded chunks and transfers compact numeric indexes. WebGL 2 renders instanced segments and caches completed geometry during forward playback. See [architecture and compatibility](docs/ARCHITECTURE.md) for design tradeoffs.
+
+The CR-10 V2 now has a separate macOS USB diagnostic. Build it with `make serial`, list ports with `./build/cr10-check --list`, and run its virtual serial tests with `make test-serial`. See the [confirmed hardware settings and connection procedure](docs/CR10_V2.md). The browser viewer does not yet display live printer telemetry.
