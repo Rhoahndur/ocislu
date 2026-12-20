@@ -50,7 +50,7 @@ export class PrinterConnection {
     this.update=onUpdate;
     this.timing={
       settle:15000,startup:90000,quiet:1500,query:5000,
-      home:120000,level:300000,heat:600000,move:90000,
+      home:120000,level:300000,heat:600000,move:60000,
       poll:2000,stale:8000,...timing
     };
     this.session=null;
