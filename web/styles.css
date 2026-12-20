@@ -316,3 +316,11 @@ fieldset:disabled { opacity: .5; }
   #connectPrinter { font-size: 11px; padding: 5px; white-space: normal; }
   #printerDialog .actions { flex-wrap: wrap; }
 }
+
+#printerDialog { max-height: 90vh; overflow-y: auto; }
+#printerPrep { border-top: 1px solid var(--edge); padding-top: 17px; margin-top: 16px; }
+.prep-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.prep-buttons button, #extrudeTest { background: var(--surface); border: 1px solid var(--line); }
+#heatersOff { color: #ffbd9b; }
+#prepState { color: var(--mint); }
+#extrudeTest { margin-top: 12px; }

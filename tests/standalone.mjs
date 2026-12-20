@@ -109,6 +109,7 @@ await settle();
 get('connectPrinter').click();
 assert.equal(get('printerDialog').open,true);
 assert.equal(get('printerStart').disabled,true);
+for(const id of ['heatNozzle','heatBed','heatersOff','extrudeTest']) assert.equal(get(id).disabled,true);
 assert.ok(get('printerState').textContent.includes('Web Serial'));
 get('printerClose').click();
 assert.equal(get('printerDialog').open,false);

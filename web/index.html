@@ -183,6 +183,19 @@
       <div class="row"><span>Nozzle · actual / target</span><output id="printerNozzle">—</output></div>
       <div class="row"><span>Bed · actual / target</span><output id="printerBed">—</output></div>
     </div>
+    <section id="printerPrep">
+      <h3>Prepare PLA · 1.75 mm</h3>
+      <p>Your spool's range is 190–230°C. Start at 200°C for the nozzle. Keep hands clear of hot parts and moving gears.</p>
+      <div class="prep-buttons">
+        <button id="heatNozzle" disabled>Heat nozzle · 200°C</button>
+        <button id="heatBed" disabled>Heat bed · 60°C</button>
+        <button id="heatersOff" disabled>Heaters off</button>
+      </div>
+      <label class="enable"><input type="checkbox" id="nozzleClear">The nozzle has room to extrude above the bed</label>
+      <button id="extrudeTest" disabled>Test extrusion · 5 mm</button>
+      <p id="prepState" role="status" aria-live="polite">Connect and wait for fresh temperatures to prepare the printer.</p>
+      <p>Disconnecting does not turn off heaters. Use Heaters off when finished and stay with the printer while heating. If it behaves unexpectedly, use its physical power switch.</p>
+    </section>
     <p>Temperatures refresh every few seconds. Print replay runs independently of the physical printer.</p>
     <div class="actions">
       <button id="printerClose">Close panel</button>

@@ -7,11 +7,11 @@ async function until(fn) {
   for (let n=0;n<300;n++) {if(fn()) return;await sleep(5);}
   assert.fail('Connection state timed out');
 }
-function device({silence=false,failOpen=false}={}) {
+function device({silence=false,failOpen=false,preparation=false}={}) {
   const sent=[];
   let input;
   const port={
-    opened:0,closed:0,sent,
+    opened:0,closed:0,sent,actual:23.75,target:0,bedTarget:0,
     async open(options) {
       assert.deepEqual(options,{baudRate:250000,dataBits:8,stopBits:1,parity:'none',flowControl:'none'});
       if(failOpen) throw Error('Port in use');
@@ -19,12 +19,23 @@ function device({silence=false,failOpen=false}={}) {
       const readable=new ReadableStream({start(c){input=c;}});
       const writable=new WritableStream({write(value){
         const text=new TextDecoder().decode(value);
-        assert.ok(['M115\n','M105\n'].includes(text),'Only status queries permitted');
+        assert.ok(['M115\n','M105\n'].includes(text) ||
+          (preparation && ['M104 S200','M140 S60','M104 S0','M140 S0','G21','M200 D0','M83','G1 E5 F120','M400','M82'].includes(text.trim())),
+          'Only bounded commands permitted');
         sent.push(text);
         if (silence) return;
+        if(text.trim()===port.dropCommand) return;
+        if(text.trim()===port.rejectCommand) {
+          input.enqueue(new TextEncoder().encode('Error: simulated command rejection\n'));
+          return;
+        }
+        if(text==='M104 S200\n')port.target=200;
+        if(text==='M104 S0\n')port.target=0;
+        if(text==='M140 S60\n')port.bedTarget=60;
+        if(text==='M140 S0\n')port.bedTarget=0;
         const response=text==='M115\n'?
           'FIRMWARE_NAME:Marlin 2.0_DW5 TM3D SSMDBB SOURCE_CODE_URL:example\r\nok\r\n':
-          'ok T:23.75 /0.00 B:22.47 /0.00 @:0 B@:0\r\n';
+          text==='M105\n'?`ok T:${port.actual} /${port.target} B:22.47 /${port.bedTarget} @:0 B@:0\r\n`:'ok\r\n';
         // Split commands, numbers and CRLF across independent chunks.
         for(let i=0;i<response.length;i+=3) input.enqueue(new TextEncoder().encode(response.slice(i,i+3)));
       }});
@@ -135,4 +146,43 @@ await Promise.all([choosing,cancel]);
 assert.equal(chosen.opened,0);
 assert.equal(chooser.session,null);
 
-console.log('Browser serial parsing, polling, cancellation, unplug, retry and lock cleanup passed');
+
+
+// Preparation uses the same queue and requires fresh, hot readings to extrude.
+const prepPort=device({preparation:true}),prepEvents=[];
+const prep=new PrinterConnection({requestPort:async()=>prepPort},s=>prepEvents.push(s),{...fast,stale:150});
+const prepRun=prep.connect();
+await until(()=>prepEvents.at(-1)?.state==='connected');
+await assert.rejects(prep.prepare('nozzle'),/idle/);
+await assert.rejects(prep.prepare('extrude',{idle:true,clearance:true}),/190/);
+await assert.rejects(prep.prepare('G28',{idle:true}),/Unknown/);
+await prep.prepare('nozzle',{idle:true});
+await prep.prepare('bed',{idle:true});
+assert.equal(prepPort.target,200);assert.equal(prepPort.bedTarget,60);
+prepPort.actual=200;
+await until(()=>prepEvents.at(-1)?.nozzle?.actual===200);
+await assert.rejects(prep.prepare('extrude',{idle:true}),/clear/);
+const before=prepPort.sent.length;
+const extrusion=prep.prepare('extrude',{idle:true,clearance:true});
+await assert.rejects(prep.prepare('extrude',{idle:true,clearance:true}),/current/);
+await extrusion;
+assert.deepEqual(prepPort.sent.slice(before).filter(c=>c!=='M105\n'),
+  ['G21\n','M200 D0\n','M83\n','G1 E5 F120\n','M400\n','M82\n']);
+assert.match(prepEvents.at(-1).actionMessage,/completed/);
+await prep.prepare('off');
+assert.equal(prepPort.target,0);assert.equal(prepPort.bedTarget,0);
+await prep.disconnect();await prepRun;
+
+for(const failure of ['dropCommand','rejectCommand']){
+ const bad=device({preparation:true}),events=[];
+ const controller=new PrinterConnection({requestPort:async()=>bad},s=>events.push(s),{...fast,stale:150});
+ const run=controller.connect();
+ await until(()=>events.at(-1)?.state==='connected');
+ bad[failure]='M104 S200';
+ await assert.rejects(controller.prepare('nozzle',{idle:true}),/acknowledgement|rejection/);
+ await run;
+ assert.equal(events.at(-1).state,'disconnected');
+ assert.equal(bad.closed,1);
+ assert.ok(!events.some(s=>s.actionMessage?.includes('target set')));
+}
+console.log('Browser serial parsing, preparation, temperature guards, acknowledgement failures and cleanup passed');

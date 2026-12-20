@@ -3,7 +3,20 @@ import {$,put} from './inspector.mjs';
 
 export function setupPrinter() {
   const serial=globalThis.navigator?.serial;
+  let latest;
+  function prepButtons() {
+    const fresh=latest?.state==='connected' && Date.now()-latest.updated<8000;
+    const idle=$('printerIdle').checked;
+    const busy=!!latest?.preparing;
+    $('heatNozzle').disabled=$('heatBed').disabled=!fresh || !idle || busy;
+    $('heatersOff').disabled=!connection.session?.open || busy || latest?.state==='closing';
+    const temp=latest?.nozzle;
+    $('extrudeTest').disabled=!fresh || !idle || busy || !$('nozzleClear').checked ||
+      !temp || temp.actual<190 || temp.actual>225 || temp.target<190 || temp.target>225;
+  }
   const connection=new PrinterConnection(serial,status=>{
+    latest=status;
+    if (status.state==='opening') $('nozzleClear').checked=false;
     put('printerState',status.message);
     put('printerFirmware',status.firmware || '—');
     for (const [key,id] of [['nozzle','printerNozzle'],['bed','printerBed']]) {
@@ -15,6 +28,11 @@ export function setupPrinter() {
     $('printerStop').disabled=!active || status.state==='closing';
     put('connectPrinter',active?'Printer · '+(status.state==='connected'?'Live':status.state==='stale'?'Stale':'Connecting'):'Connect Printer');
     $('printerReadings').style.opacity=status.state==='connected'?'1':'.55';
+    prepButtons();
+    if (status.preparing) put('prepState','Sending preparation commands…');
+    else if (status.actionMessage) put('prepState',status.actionMessage);
+    else if (status.state==='connected') put('prepState','Heat the nozzle, then test extrusion when it reaches 190–225°C.');
+    else put('prepState','Preparation unavailable until fresh temperatures are received.');
   });
   $('connectPrinter').onclick=()=>$('printerDialog').showModal();
   $('printerClose').onclick=()=>$('printerDialog').close();
@@ -29,4 +47,10 @@ export function setupPrinter() {
   };
   $('printerStop').disabled=true;
   $('printerStop').onclick=()=>connection.disconnect();
+  $('nozzleClear').onchange=$('printerIdle').onchange=prepButtons;
+  for (const [id,action] of [['heatNozzle','nozzle'],['heatBed','bed'],['heatersOff','off'],['extrudeTest','extrude']]) {
+    $(id).onclick=()=>connection.prepare(action,{idle:$('printerIdle').checked,clearance:$('nozzleClear').checked})
+      .catch(e=>put('prepState',e.message));
+  }
+  prepButtons();
 }
