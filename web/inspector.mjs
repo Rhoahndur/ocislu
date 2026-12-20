@@ -137,7 +137,9 @@ export function inspect(p,settings,sourceLine) {
     put(id,point[k].toFixed(2));
     $(id).title=point[k].toFixed(4)+' mm';
   }
-  put('delta',(job.delta(i)>0?'+':'')+job.delta(i).toFixed(4)+' mm');
+  const {delta,first,last}=job.instruction(i);
+  put('delta',(delta>0?'+':'')+delta.toFixed(4)+' mm');
+  $('delta').title='Entire G-code instruction · '+(last-first+1)+' segment(s)';
   put('speed',job.speed(i)&&kind!==4?Number(job.speed(i).toFixed(2))+' mm/s':'—');
   const time=p.duration>0;
   put('elapsed',time?clock(p.time-job.time(p.start-1)):fmt.format(i-p.start+1));

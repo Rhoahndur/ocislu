@@ -39,6 +39,17 @@ export class Job {
   byLine(line) {
     return Math.min(this.count-1, lowerBound(0, this.count, i => this.line(i) >= line));
   }
+  // Arc tessellation and retraction recovery can split a source instruction
+  // into many display segments. Keep stepping and ΔE at instruction granularity.
+  instruction(i) {
+    const line=this.line(i);
+    if (this.cachedInstruction?.line===line) return this.cachedInstruction;
+    const first=this.byLine(line);
+    const last=lowerBound(i+1,this.count,k=>this.line(k)>line)-1;
+    let delta=0;
+    for (let j=first; j<=last; ++j) delta+=this.delta(j);
+    return this.cachedInstruction={line,first,last,delta};
+  }
   first(layer) { return lowerBound(0, this.count, i => this.layer(i) >= layer); }
   last(layer) { return this.first(layer+1)-1; }
   atTime(t) {

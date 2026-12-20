@@ -131,7 +131,7 @@ function startApp(assets) {
   function goLine(line) {
     interact(()=>{
       line=clamp(line,1,job.lines);
-      reveal(job.byLine(line));
+      reveal(job.instruction(job.byLine(line)).last);
       sourceOverride=line;
       panel(false);
     });

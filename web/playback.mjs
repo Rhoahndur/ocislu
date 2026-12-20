@@ -52,9 +52,12 @@ export class Playback {
     }
   }
   step(direction) {
-    if (direction>0 && this.fraction<1) this.seek(this.i);
-    else if (direction<0 && this.i===this.start) this.seek(this.start,0);
-    else this.seek(this.i+direction);
+    const {first,last}=this.job.instruction(this.i);
+    if (direction<0) {
+      if (first<=this.start) this.seek(this.start,0);
+      else this.seek(first-1);
+    } else if (this.fraction<1 || this.i!==last || last===this.end) this.seek(last);
+    else this.seek(this.job.instruction(last+1).last);
   }
   toggle() {
     if (!this.playing && this.i===this.end && this.fraction===1) this.scrub(0);
