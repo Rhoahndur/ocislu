@@ -1,3 +1,4 @@
+import {sundaiSTL} from './sundai-stl.mjs';
 import {setupPrinter} from './printer-panel.mjs';
 import {Job,clamp,statistics} from './job.mjs';
 import {Renderer} from './renderer.mjs';
@@ -249,7 +250,7 @@ function startApp(assets) {
     title.textContent=sample.name;
     detail.textContent=sample.detail;
     title.append(detail);
-    button.append(icon(['vessel','bracket','cube'][index]),title);
+    button.append(icon(['vessel','bracket','cube','top'][index]),title);
     button.onclick=()=>openSample(index);
     $('sampleList').append(button);
   }
@@ -258,6 +259,15 @@ function startApp(assets) {
     const sample=samples[index];
     load(new File([sample.make()],sample.name+'.gcode',{type:'text/plain'}),index);
   }
+  $('downloadModel').onclick=()=>{
+    const url=URL.createObjectURL(new Blob([sundaiSTL()],{type:'model/stl'}));
+    const link=document.createElement('a');
+    link.href=url;
+    link.download='SundAI-plaque.stl';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),10000);
+    toast('STL downloaded. Slice it with your CR-10 V2 profile before printing.');
+  };
   $('open').onclick=()=>$('file').click();
   $('file').onchange=e=>{
     const selected=e.target.files[0];
@@ -325,13 +335,14 @@ function startApp(assets) {
           playback=new Playback(job);
           playback.rate=Number($('rate').value);
           if (reparse) playback.seek(job.byLine(previousLine));
-          else if (index>=0) playback.jump(Math.round(job.layers*.84));
+          else if (index>=0 && index!==3) playback.jump(Math.round(job.layers*.84));
           settings.hidden=0;
           settings.selected=false;
           if (!job.stats.deposits) settings.travel=$('travel').checked=true;
           sourceOverride=shown=0;
           source.setJob(file,job);
           $('sampleBadge').hidden=index<0;
+          $('downloadModel').hidden=index!==3;
           $('loading').hidden=true;
           put('filename',file.name);
           document.title=file.name+' · Ocislu';
@@ -340,7 +351,7 @@ function startApp(assets) {
           checks(job,profile,goLine);
           legend(job,settings,schedule);
           if (!reparse) panel(false);
-          cam.view(false);
+          cam.view(!!samples[index]?.top);
           cam.fit(job);
           schedule();
           if ($('checkCount').textContent) toast('Some moves need review. See Checks.');
@@ -360,5 +371,5 @@ function startApp(assets) {
     if (id) { e.preventDefault(); $(id).click(); }
     else if (e.key.toLowerCase()==='f') {e.preventDefault();$('fit').onclick(e);}
   });
-  openSample(0);
+  openSample(3);
 }

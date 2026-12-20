@@ -1,0 +1,7 @@
+The SundAI plaque is a 60 × 60 × 2 mm square with a recessed square border, ice-cream outline and SundAI lettering inside the scoop. The engraving is 0.8 mm deep and has a continuous 1.2 mm backing. Recesses share the same material as the plaque. The dark color in the SVG indicates recessed regions.
+
+Open Ocislu.html to inspect the sample. It opens in top view at the completed shape. Use Download STL for a model to import into your slicer. Select your CR-10 V2 profile, check the model lies flat on the bed with engraving facing up, and review the slicer's generated paths before printing. The sample replay is illustrative and is not a printer-ready job.
+
+Run `make sundai-model` to regenerate SundAI-plaque.stl and SundAI-plaque.svg. The STL is generated locally and excluded from version control. The HTML can also generate the same STL directly, without a server. Units are millimeters. The engraving boundaries in the STL use a 0.25 mm grid, while the SVG shows the original vector outlines. Tests check closed edges, consistent face orientation, dimensions, volume and toolpath clearance of the engraved regions.
+
+Letter outlines were generated from macOS Helvetica Neue Bold using tools/sundai-lettering.cpp. The flattened outlines for this word are checked in as web/sundai-letters.mjs, so the normal build does not require the font or CoreText. To regenerate them on macOS, compile the tool with the CoreText, CoreGraphics and CoreFoundation frameworks, then redirect its output to web/sundai-letters.mjs.

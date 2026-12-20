@@ -10,7 +10,7 @@ async function load(s) {
 }
 for (const [idx,sample] of samples.entries()) {
   const job=await load(sample.make());
-  assert.equal(job.layers,[288,90,80][idx]);
+  assert.equal(job.layers,[288,90,80,10][idx]);
   assert.equal(job.warnings.length,0);
   const p=new Playback(job);
   assert.equal(p.progress,1);

@@ -22,6 +22,7 @@ test: build/engine-test all
 	node tests/import.mjs
 	node tests/matrix.mjs
 	node tests/printer.mjs
+	node tests/sundai.mjs
 	node tests/playback.mjs
 	node tests/render.mjs
 	node tests/standalone.mjs
@@ -59,3 +60,7 @@ build/serial-test: tests/serial.cpp tools/cr10-check.cpp | build
 test-serial: build/cr10-check build/serial-test
 	build/cr10-check --self-test
 	build/serial-test
+
+.PHONY: sundai-model
+sundai-model:
+	node tools/sundai-model.mjs

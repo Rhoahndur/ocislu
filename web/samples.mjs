@@ -1,9 +1,11 @@
+import {sundaiPreview} from './sundai.mjs';
 // Procedural fixtures for inspection only. There is deliberately no machine
 // startup, heating, homing or export path for these examples.
 export const samples = [
   {name:'Helix vessel', detail:'Twisted walls · 288 layers', make:vessel},
   {name:'Bridge bracket', detail:'Supports and bridges · 90 layers', make:bracket},
   {name:'Calibration cube', detail:'Walls and infill · 80 layers', make:cube},
+  {name:'SundAI ice cream', detail:'Engraved square · 60 × 60 × 2 mm', make:sundaiPreview, top:true},
 ];
 
 function pathWriter() {
