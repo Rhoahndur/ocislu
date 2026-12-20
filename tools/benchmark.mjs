@@ -20,7 +20,6 @@ function fixture() {
 }
 
 const file=fixture();
-if (process.argv.includes('--write')) writeFileSync('build/million.gcode',new Uint8Array(await file.arrayBuffer()));
 const start=performance.now();
 let preview;
 const job=new Job(await importJob(file,{},binary,issues,event=>{
@@ -50,3 +49,6 @@ console.log(JSON.stringify({
   previewBatchMs:+preview.toFixed(3),indexMs:+(indexed-start).toFixed(3),fitMs:+(fit-indexed).toFixed(3),
   seekP99Ms:+seeks[9900].toFixed(4),peakProcessMiB:+(process.resourceUsage().maxRSS/1024).toFixed(1),
 },null,2));
+
+// Export after sampling peak RSS so the temporary file copy is excluded.
+if (process.argv.includes('--write')) writeFileSync('build/million.gcode',new Uint8Array(await file.arrayBuffer()));
