@@ -3,7 +3,7 @@ FLAGS := -std=c++20 -Wall -Wextra -Wpedantic -O3
 CORE := core/engine.hpp core/issues.def
 WASM_FLAGS := --target=wasm32 -ffreestanding -fno-exceptions -fno-rtti -mbulk-memory
 .PHONY: all test clean
-all: build/engine.wasm
+all: build/engine.wasm build/ocislu
 
 build:
 	mkdir -p $@
@@ -17,5 +17,9 @@ clean:
 build/engine-test: tests/engine.cpp $(CORE) | build
 	$(CXX) $(FLAGS) $< -o $@
 
-test: build/engine-test build/engine.wasm
+test: build/engine-test all
 	build/engine-test
+	node tests/import.mjs
+
+build/ocislu: core/cli.cpp $(CORE) | build
+	$(CXX) $(FLAGS) $< -o $@
