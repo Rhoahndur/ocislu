@@ -241,32 +241,37 @@ export function sundaiPrintJob({nozzle=200,bed=60,useMesh=true}={}) {
       writer.polyline(scoopOuter,w,h,feed);
       writer.polyline(scoopInner,w,h,feed);
 
-      // Raised SundAI lettering filled cleanly with 0.36 mm spacing.
+      // Raised SundAI lettering filled one letter at a time to avoid excessive
+      // Bowden retractions across letter gaps (prevents extruder filament grinding).
       lines.push(';TYPE:SKIN');
       const step=0.36, sampleStep=0.15;
-      const xMin=15*scale, xMax=45*scale, yMin=37.5*scale, yMax=46.5*scale;
-      let row=0;
-      const uStart=vertical?xMin:yMin, uEnd=vertical?xMax:yMax;
-      const vStart=vertical?yMin:xMin, vEnd=vertical?yMax:xMax;
-      for (let u=uStart;u<=uEnd+1e-6;u+=step,row++) {
-        const runs=[];
-        let from=null;
-        for (let v=vStart;v<=vEnd+sampleStep;v+=sampleStep) {
-          const bx=vertical?u:v, by=vertical?v:u;
-          const inside=v<=vEnd && insideSundaiLetter(bx/scale,by/scale);
-          if (inside && from===null) from=v;
-          if (!inside && from!==null) {
-            if (v-from>=0.25) runs.push([from,v]);
-            from=null;
+      const letterBands=[[16,21.6],[21.6,26.2],[26.2,30.9],[30.9,35.6],[35.6,41.6],[41.6,44]];
+      const yMin=38.4*scale, yMax=45.4*scale;
+      for (const [bx0,bx1] of letterBands) {
+        const xMin=bx0*scale, xMax=bx1*scale;
+        let row=0;
+        const uStart=vertical?xMin:yMin, uEnd=vertical?xMax:yMax;
+        const vStart=vertical?yMin:xMin, vEnd=vertical?yMax:xMax;
+        for (let u=uStart;u<=uEnd+1e-6;u+=step,row++) {
+          const runs=[];
+          let from=null;
+          for (let v=vStart;v<=vEnd+sampleStep;v+=sampleStep) {
+            const bx=vertical?u:v, by=vertical?v:u;
+            const inside=v<=vEnd && insideSundaiLetter(bx/scale,by/scale);
+            if (inside && from===null) from=v;
+            if (!inside && from!==null) {
+              if (v-from>=0.25) runs.push([from,v]);
+              from=null;
+            }
           }
-        }
-        if (row%2) runs.reverse();
-        for (const run of runs) {
-          const [a,b]=row%2?[run[1],run[0]]:run;
-          const p0=vertical?[origin+u,origin+a]:[origin+a,origin+u];
-          const p1=vertical?[origin+u,origin+b]:[origin+b,origin+u];
-          writer.moveTo(p0[0],p0[1]);
-          writer.lineTo(p1[0],p1[1],w,h,feed);
+          if (row%2) runs.reverse();
+          for (const run of runs) {
+            const [a,b]=row%2?[run[1],run[0]]:run;
+            const p0=vertical?[origin+u,origin+a]:[origin+a,origin+u];
+            const p1=vertical?[origin+u,origin+b]:[origin+b,origin+u];
+            writer.moveTo(p0[0],p0[1]);
+            writer.lineTo(p1[0],p1[1],w,h,feed);
+          }
         }
       }
     }
