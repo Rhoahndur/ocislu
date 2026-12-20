@@ -29,6 +29,7 @@
       </div>
     </div>
     <div class="spacer"></div>
+    <button id="connectPrinter">Connect Printer</button>
     <span class="local"><i data-icon="shield"></i> Local only</span>
     <button class="icon-btn" id="help" title="Help and shortcuts (?)" aria-label="Help and shortcuts"><i data-icon="help"></i></button>
     <button id="open" class="primary"><i data-icon="upload"></i>Open G-code</button>
@@ -170,6 +171,24 @@
     </aside>
   </main>
   <div id="drop" hidden>Drop a text G-code file to inspect</div>
+  <dialog id="printerDialog">
+    <h2>Connect CR-10 V2</h2>
+    <p>Connect the USB cable and select the printer's serial port. This firmware uses 250000 baud.</p>
+    <label class="enable"><input type="checkbox" id="printerIdle">The printer is idle, with no running or paused print</label>
+    <p>Opening USB can reset the controller. Close the terminal diagnostic before connecting here.</p>
+    <p id="printerState" role="status" aria-live="polite">Ready to connect</p>
+    <div id="printerReadings">
+      <div class="row"><span>Firmware</span><output id="printerFirmware">—</output></div>
+      <div class="row"><span>Nozzle · actual / target</span><output id="printerNozzle">—</output></div>
+      <div class="row"><span>Bed · actual / target</span><output id="printerBed">—</output></div>
+    </div>
+    <p>Temperatures refresh every few seconds. Print replay runs independently of the physical printer.</p>
+    <div class="actions">
+      <button id="printerClose">Close panel</button>
+      <button id="printerStop">Disconnect</button>
+      <button id="printerStart" class="primary">Connect USB</button>
+    </div>
+  </dialog>
   <dialog id="profile">
     <form id="profileForm">
       <h2>Printer settings</h2>

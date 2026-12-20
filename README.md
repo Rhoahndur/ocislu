@@ -13,7 +13,7 @@ open Ocislu.html
 
 The build produces a self-contained **Ocislu.html** and a native **build/ocislu** executable. The HTML file is portable and can be opened directly in a modern desktop browser with WebGL 2, WebAssembly and Web Workers enabled. It contains the shaders, parser, controls and three procedural examples.
 
-To inspect a real job, use **Open G-code** or drag one sliced file into the viewer. Files stay on the machine. Ocislu has no printer connection, upload path, macro runner or telemetry.
+To inspect a real job, use **Open G-code** or drag one sliced file into the viewer. Files stay on the machine. An optional USB connection reads firmware and temperatures locally. Ocislu does not upload files or execute their commands on the printer.
 
 ## Try the simulator
 
@@ -59,4 +59,4 @@ The CLI streams a summary and writes interpretation notes to stderr. It defaults
 
 The C++20 engine in [core/engine.hpp](core/engine.hpp) builds for both native arm64 and WebAssembly. The worker parses bounded chunks and transfers compact numeric indexes. WebGL 2 renders instanced segments and caches completed geometry during forward playback. See [architecture and compatibility](docs/ARCHITECTURE.md) for design tradeoffs.
 
-The CR-10 V2 now has a separate macOS USB diagnostic. Build it with `make serial`, list ports with `./build/cr10-check --list`, and run its virtual serial tests with `make test-serial`. See the [confirmed hardware settings and connection procedure](docs/CR10_V2.md). The browser viewer does not yet display live printer telemetry.
+The CR-10 V2 now has a separate macOS USB diagnostic. Build it with `make serial`, list ports with `./build/cr10-check --list`, and run its virtual serial tests with `make test-serial`. See the [confirmed hardware settings and connection procedure](docs/CR10_V2.md). In desktop Chrome or Brave with Web Serial enabled, **Connect Printer** opens the browser USB chooser and displays live firmware and temperatures. Confirm the printer is idle before opening the port, since this machine resets when a serial connection opens. The view uses the confirmed 250000 baud setting and polls temperatures every few seconds. Replay remains independent of the printer.

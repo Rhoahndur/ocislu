@@ -1,3 +1,4 @@
+import {setupPrinter} from './printer-panel.mjs';
 import {Job,clamp,statistics} from './job.mjs';
 import {Renderer} from './renderer.mjs';
 import {Camera} from './camera.mjs';
@@ -12,6 +13,7 @@ import {$,put,pressed,fmt,checks,legend,inspect,summary} from './inspector.mjs';
 
 function startApp(assets) {
   for (const el of document.querySelectorAll('[data-icon]')) el.replaceWith(icon(el.dataset.icon));
+  setupPrinter();
   const cam=new Camera();
   const scene=$('scene'), overlay=$('overlay');
   const ctx=overlay.getContext('2d');

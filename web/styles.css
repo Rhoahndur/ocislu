@@ -308,3 +308,11 @@ fieldset:disabled { opacity: .5; }
   #layerRail { --rail: 100px; }
   body { min-height: 495px; overflow-y: auto; }
 }
+
+#printerFirmware { overflow-wrap: anywhere; max-width: 65%; }
+#printerReadings { padding: 10px; background: var(--base); border-radius: 8px; }
+#printerState { color: var(--mint); }
+@media (max-width: 750px) {
+  #connectPrinter { font-size: 11px; padding: 5px; white-space: normal; }
+  #printerDialog .actions { flex-wrap: wrap; }
+}

@@ -106,6 +106,12 @@ function choose(data,name) {
 }
 runInNewContext(script,box);
 await settle();
+get('connectPrinter').click();
+assert.equal(get('printerDialog').open,true);
+assert.equal(get('printerStart').disabled,true);
+assert.ok(get('printerState').textContent.includes('Web Serial'));
+get('printerClose').click();
+assert.equal(get('printerDialog').open,false);
 assert.ok(!get('error').open,get('reason').textContent);
 assert.equal(get('filename').textContent,'Helix vessel.gcode');
 assert.equal(get('layer').value,242);
