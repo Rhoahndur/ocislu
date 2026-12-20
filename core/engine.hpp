@@ -48,6 +48,10 @@ struct Text {
         p = next;
         return true;
     }
+    bool commandName(const char* name) const {
+        Text s = *this;
+        return s.take(name) && (s.p==s.end || *s.p<=' ');
+    }
     // Adjacent fields like X3E2 are common. E starts a new word, never an exponent.
     bool number(double &v) {
         bool neg = take("-");
@@ -77,7 +81,12 @@ struct Words {
     U32 mask = 0;
     bool has(char c) const { return mask & (1u << (c-'A')); }
     double get(char c, double fallback = 0) const { return has(c) ? value[c-'A'] : fallback; }
-    bool read(Text s, bool bareAxes = false) {
+    bool only(const char* allowed) const {
+        U32 remaining = mask;
+        while (*allowed) remaining &= ~(1u << (*allowed++-'A'));
+        return !remaining;
+    }
+    bool read(Text s, bool homing = false) {
         while (true) {
             s.trim();
             if (s.p == s.end || *s.p == '*') return true;
@@ -90,7 +99,7 @@ struct Words {
             if (key < 'A' || key > 'Z' || has(key)) return false;
             s.trim();
             double n = 0;
-            if (!s.number(n) && !(bareAxes && key >= 'X')) return false;
+            if (!s.number(n) && !(homing && key >= 'W')) return false;
             value[key-'A'] = n;
             mask |= 1u << (key-'A');
         }
@@ -112,7 +121,7 @@ struct Axis {
 
 inline Feature featureName(Text s) {
     s.trim();
-    if (s.take("EXTERNAL PERIMETER") || s.take("WALL-OUTER") || s.take("OUTER WALL")) return Outer;
+    if (s.take("EXTERNAL PERIMETER") || s.take("WALL-OUTER") || s.take("OUTER WALL") || s.take("OVERHANG WALL") || s.take("OVERHANG PERIMETER")) return Outer;
     if (s.take("PERIMETER") || s.take("WALL-INNER") || s.take("INNER WALL")) return Inner;
     if (s.take("BRIDGE") || s.take("INTERNAL BRIDGE")) return Bridge;
     if (s.take("SUPPORT")) return Support;
@@ -134,7 +143,7 @@ template<class Sink> struct Engine {
     U32 line = 0, layer = 0, sloped = 0;
     Feature feature = UnknownFeature;
     bool layerHint = false, missingFeed = false, spiral = false, sequential = false;
-    bool fatal = false;
+    bool fatal = false, hasModel = false, hasCustom = false;
 
     bool located() const { return x.known && y.known && z.known; }
     Point pos() const { return {x.pos, y.pos, z.pos}; }
@@ -151,7 +160,6 @@ template<class Sink> struct Engine {
         s.trim();
         if (s.take("TYPE:") || s.take("FEATURE:")) {
             feature = featureName(s);
-            if (feature == Custom) issue(Issue::Purge);
         } else if (s.take("LAYER_CHANGE") || s.take("CHANGE_LAYER") || s.take("LAYER:")) {
             layerHint = true;
             feature = UnknownFeature;
@@ -167,7 +175,14 @@ template<class Sink> struct Engine {
             // A travel hop should never introduce a layer. Sloping paths without
             // hints remain one group until deposition levels out.
             const bool slope = absd(b.z-a.z) > .00001;
-            if (!layer || layerHint || (!slope && absd(b.z-lastZ) > .0001)) {
+            if (feature == Custom && !hasCustom) {
+                issue(Issue::Purge);
+                hasCustom = true;
+            }
+            // A startup purge precedes the first slicer layer. Attach it to
+            // layer one so the first model extrusion still has that number.
+            const bool startup = !hasModel;
+            if (!layer || (!startup && (layerHint || (!slope && absd(b.z-lastZ) > .0001)))) {
                 if (layer && b.z < lastZ-.0001 && !sequential) {
                     sequential = true;
                     issue(Issue::Sequential);
@@ -179,12 +194,15 @@ template<class Sink> struct Engine {
                 issue(Issue::Spiral);
             }
             if (!slope) sloped = 0;
+            if (feature != Custom) hasModel = true;
             layerHint = false;
             lastZ = b.z;
         }
         elapsed += seconds;
+        // Travel after an explicit boundary belongs to the incoming layer.
+        const U32 displayLayer = !layer ? 1 : (layerHint && hasModel ? layer+1 : layer);
         sink.move({elapsed, vertex(a), vertex(b), float(de), float(speed), line,
-                   layer ? layer : 1, float(width), kind | (U32(feature) << 8)});
+                   displayLayer, float(width), kind | (U32(feature) << 8)});
     }
 
     void segment(Point a, Point b, double de) {
@@ -213,7 +231,7 @@ template<class Sink> struct Engine {
 
     void motion(int g, const Words& w) {
         if (w.has('F')) {
-            if (w.get('F') <= 0) return gap(Issue::Malformed);
+            if (w.get('F') < .000001) return gap(Issue::Malformed);
             speed = w.get('F') * unit / 60;
         }
         const Point a = pos();
@@ -268,9 +286,7 @@ template<class Sink> struct Engine {
         }
     }
 };
-} // namespace ocislu
 
-namespace ocislu {
 template<class Sink>
 void Engine<Sink>::arc(Point a, Point b, double de, const Words& w, bool clockwise) {
     constexpr double pi = 3.141592653589793;
@@ -321,10 +337,27 @@ void Engine<Sink>::command(Text s) {
         if (!s.number(n)) return gap(Issue::Malformed);
         s.trim();
     }
-    if (s.p==s.end || *s.p=='%' || *s.p=='(') return;
+    while (s.take("(")) {
+        while (s.p<s.end && *s.p!=')') ++s.p;
+        if (!s.take(")")) return gap(Issue::Malformed);
+        s.trim();
+    }
+    if (s.p==s.end || *s.p=='%') return;
+    // Klipper's built-in metadata/configuration commands do not change XYZ.
+    // Other extended commands might be macros which move the toolhead.
+    if (dialect==Dialect::Klipper && Text::upper(*s.p)!='G') {
+        if (s.commandName("SET_PRESSURE_ADVANCE") || s.commandName("SET_VELOCITY_LIMIT") ||
+            s.commandName("SET_FAN_SPEED") || s.commandName("SET_HEATER_TEMPERATURE") ||
+            s.commandName("TURN_OFF_HEATERS") || s.commandName("SET_PRINT_STATS_INFO") ||
+            s.commandName("EXCLUDE_OBJECT_START") || s.commandName("EXCLUDE_OBJECT_END") ||
+            s.commandName("EXCLUDE_OBJECT_DEFINE") || s.commandName("RESPOND")) return;
+        if (s.commandName("TEMPERATURE_WAIT")) return issue(Issue::Wait);
+        if (s.commandName("ACTIVATE_EXTRUDER")) return stop(Issue::MultiTool);
+    }
     const char group = Text::upper(*s.p++);
     double id;
     if ((group!='G' && group!='M' && group!='T') || !s.number(id)) return gap(Issue::Unknown);
+    if (group=='M' && id>=862 && id<863) return; // Prusa firmware compatibility checks
     if (id < 0 || id > 99999 || id != int(id)) return gap(Issue::Malformed);
     const int code = int(id);
     if (group == 'T') {
@@ -356,10 +389,10 @@ void Engine<Sink>::command(Text s) {
     }
     switch (code) {
         case 0: case 1: case 2: case 3:
-            if (!w.read(s)) return gap(Issue::Malformed);
+            if (!w.read(s) || !w.only(code<=1 ? "XYZEF" : "XYZEFIJRKP")) return gap(Issue::Malformed);
             return motion(code,w);
         case 4: {
-            if (!w.read(s)) return gap(Issue::Malformed);
+            if (!w.read(s) || !w.only("PS")) return gap(Issue::Malformed);
             const double t = w.get('S',w.get('P')/1000);
             if (t < 0) return issue(Issue::Malformed);
             if (located() && t>0) save(pos(),pos(),0,Dwell,t);
@@ -386,7 +419,7 @@ void Engine<Sink>::command(Text s) {
             if (dialect==Dialect::Marlin) eRelative = relative;
             return;
         case 92: {
-            if (!w.read(s)) return gap(Issue::Malformed);
+            if (!w.read(s) || !w.only("XYZE")) return gap(Issue::Malformed);
             const bool all = dialect==Dialect::Klipper && !w.mask;
             if (all || w.has('X')) x.reset(w.get('X')*unit);
             if (all || w.has('Y')) y.reset(w.get('Y')*unit);

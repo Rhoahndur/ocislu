@@ -20,6 +20,7 @@ build/engine-test: tests/engine.cpp $(CORE) | build
 test: build/engine-test all
 	build/engine-test
 	node tests/import.mjs
+	node tests/matrix.mjs
 	node tests/playback.mjs
 	node tests/render.mjs
 	node tests/standalone.mjs

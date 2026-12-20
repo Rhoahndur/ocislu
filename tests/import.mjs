@@ -41,11 +41,11 @@ for (const dialect of ['Marlin','Klipper']) {
   assert.equal(job.meta.slicer,'PrusaSlicer');
   assert.equal(job.meta.estimate,93784);
   assert.equal(job.layers,3);
-  assert.equal(job.line(job.first(2)),24);
+  assert.equal(job.line(job.first(2)),23);
   assert.equal(job.line(job.last(3)),31);
   assert.equal(job.delta(1),dialect==='Marlin'?1:3);
   assert.equal(job.feature(0),1);
-  assert.equal(job.feature(job.first(2)),3);
+  assert.equal(job.feature(job.first(2)+1),3);
   assert.equal(job.warnings.find(i=>i.id==='Unknown').lines[0],27);
   assert.equal(job.byLine(27),job.count-1);
   const {i,fraction} = job.atTime(.25);
