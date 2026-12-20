@@ -19,14 +19,23 @@ function device({silence=false,failOpen=false,preparation=false}={}) {
       const readable=new ReadableStream({start(c){input=c;}});
       const writable=new WritableStream({write(value){
         const text=new TextDecoder().decode(value);
-        assert.ok(['M115\n','M105\n'].includes(text) ||
-          (preparation && ['M104 S200','M140 S60','M104 S0','M140 S0','G21','M200 D0','M83','G1 E5 F120','M400','M82'].includes(text.trim())),
+        assert.ok(['M115\n','M105\n','M114\n'].includes(text) ||
+          (preparation && ['M104 S200','M140 S60','M104 S0','M140 S0','G21','M200 D0','M83','G1 E5 F120','M400','M82','G28'].includes(text.trim())),
           'Only bounded commands permitted');
         sent.push(text);
         if (silence) return;
         if(text.trim()===port.dropCommand) return;
         if(text.trim()===port.rejectCommand) {
           input.enqueue(new TextEncoder().encode('Error: simulated command rejection\n'));
+          return;
+        }
+        if(text==='G28\n'){
+          input.enqueue(new TextEncoder().encode('echo:busy: processing\r\n'));
+          setTimeout(()=>input.enqueue(new TextEncoder().encode('ok\r\n')),80);
+          return;
+        }
+        if(text==='M114\n'){
+          input.enqueue(new TextEncoder().encode('X:5.00 Y:43.00 Z:5.00 E:0.00 Count X:400 Y:3440 Z:2000\r\nok\r\n'));
           return;
         }
         if(text==='M104 S200\n')port.target=200;
@@ -185,4 +194,34 @@ for(const failure of ['dropCommand','rejectCommand']){
  assert.equal(bad.closed,1);
  assert.ok(!events.some(s=>s.actionMessage?.includes('target set')));
 }
-console.log('Browser serial parsing, preparation, temperature guards, acknowledgement failures and cleanup passed');
+
+
+assert.deepEqual(printerReport('X:5.00 Y:43.00 Z:5.00 E:10 Count X:400 Y:3440 Z:2000').position,{x:5,y:43,z:5});
+assert.equal(printerReport('Count X:400 Y:3440 Z:2000').position,null);
+// Position coordinates are only consumed as a response to the M114 query.
+const homing=device({preparation:true}),homeEvents=[];
+const home=new PrinterConnection({requestPort:async()=>homing},s=>homeEvents.push(s),{...fast,home:200,stale:300});
+const homeRun=home.connect();
+await until(()=>homeEvents.at(-1)?.state==='connected');
+await assert.rejects(home.prepare('home',{idle:true}),/probe self-test/);
+const start=homing.sent.length;
+await home.prepare('home',{idle:true,probeChecked:true});
+assert.deepEqual(homing.sent.slice(start).filter(c=>c!=='M105\n'),['G28\n','M114\n']);
+assert.equal(homeEvents.at(-1).homed,true);
+assert.deepEqual(homeEvents.at(-1).position,{x:5,y:43,z:5});
+assert.ok(homeEvents.at(-1).updated>0);
+await home.disconnect();await homeRun;
+assert.equal(homeEvents.at(-1).homed,false);
+assert.equal(homeEvents.at(-1).position,null);
+
+const failedHome=device({preparation:true}),failedEvents=[];
+failedHome.rejectCommand='G28';
+const badHome=new PrinterConnection({requestPort:async()=>failedHome},s=>failedEvents.push(s),{...fast,home:200,stale:300});
+const badRun=badHome.connect();
+await until(()=>failedEvents.at(-1)?.state==='connected');
+await assert.rejects(badHome.prepare('home',{idle:true,probeChecked:true}),/rejection/);
+await badRun;
+assert.equal(failedEvents.at(-1).homed,false);
+assert.equal(failedHome.sent.filter(c=>c==='G28\n').length,1);
+assert.equal(failedHome.sent.includes('M114\n'),false);
+console.log('Browser serial polling, preparation, homing, position readback and failure cleanup passed');

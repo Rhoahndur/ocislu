@@ -6,7 +6,9 @@ export function printerReport(line) {
     const m=line.match(new RegExp('(?:^|\\s)'+key+':\\s*(-?\\d+(?:\\.\\d+)?)\\s*\\/\\s*(-?\\d+(?:\\.\\d+)?)'));
     return m ? {actual:Number(m[1]),target:Number(m[2])} : null;
   };
-  return {firmware, nozzle:temperature('T0?'), bed:temperature('B')};
+  const xyz=line.match(/^(?:ok\s+)?X:\s*(-?\d+(?:\.\d+)?)\s+Y:\s*(-?\d+(?:\.\d+)?)\s+Z:\s*(-?\d+(?:\.\d+)?)/);
+  const position=xyz?{x:Number(xyz[1]),y:Number(xyz[2]),z:Number(xyz[3])}:null;
+  return {firmware, position, nozzle:temperature('T0?'), bed:temperature('B')};
 }
 
 function printerDelay(ms,signal) {
@@ -22,7 +24,7 @@ export class PrinterConnection {
   constructor(serial,onUpdate,timing={}) {
     this.serial=serial;
     this.update=onUpdate;
-    this.timing={settle:15000,startup:90000,quiet:1500,query:5000,poll:2000,stale:8000,...timing};
+    this.timing={settle:15000,startup:90000,quiet:1500,query:5000,home:120000,poll:2000,stale:8000,...timing};
     this.session=null;
   }
   emit(s,values) {
@@ -32,7 +34,7 @@ export class PrinterConnection {
   async connect() {
     if (this.session) return;
     if (!this.serial) throw Error('Use a desktop browser with Web Serial enabled, such as Chrome. Ocislu can still replay files here.');
-    const s={abort:new AbortController(),status:{state:'choosing',firmware:'',nozzle:null,bed:null,updated:0},manual:false};
+    const s={abort:new AbortController(),status:{state:'choosing',firmware:'',nozzle:null,bed:null,updated:0,position:null,homed:false},manual:false};
     s.queue=Promise.resolve();
     this.session=s;
     this.emit(s,{message:'Choose the printer USB serial port.'});
@@ -100,7 +102,7 @@ export class PrinterConnection {
         try {await s.port.close();}
         catch(e) {s.failure ||= 'Port could not close. Close this tab before reconnecting. '+e.message;}
       }
-      this.emit(s,{state:'disconnected',message:s.failure || 'Disconnected',nozzle:null,bed:null,updated:0});
+      this.emit(s,{state:'disconnected',message:s.failure || 'Disconnected',nozzle:null,bed:null,updated:0,position:null,homed:false});
       if (this.session===s) this.session=null;
     }
   }
@@ -138,6 +140,10 @@ export class PrinterConnection {
           this.emit(s,{nozzle:report.nozzle,bed:report.bed,updated:Date.now()});
           s.pending.received=true;
         }
+        if (s.pending?.command==='M114' && report.position) {
+          this.emit(s,{position:report.position});
+          s.pending.received=true;
+        }
         // Wait for the matching report and its acknowledgement. This prevents a
         // late acknowledgement from being consumed as the next query's reply.
         if (/^ok(?:\s|$)/i.test(line) && s.pending?.received) s.pending.done=true;
@@ -149,12 +155,12 @@ export class PrinterConnection {
     s.queue=result.catch(()=>{});
     return result;
   }
-  async prepare(action,{idle=false,clearance=false}={}) {
+  async prepare(action,{idle=false,clearance=false,probeChecked=false}={}) {
     const s=this.session;
     if (!s || !s.open || s.abort.signal.aborted) throw Error('Connect the printer first.');
-    if (!['nozzle','bed','off','extrude'].includes(action)) throw Error('Unknown preparation action');
+    if (!['nozzle','bed','off','extrude','home'].includes(action)) throw Error('Unknown preparation action');
     if (s.status.preparing) throw Error('Wait for the current preparation action to finish.');
-    this.emit(s,{preparing:true});
+    this.emit(s,{preparing:true,preparingAction:action,actionMessage:''});
     try {
       await this.enqueue(s,async()=>{
         if (action!=='off') {
@@ -163,6 +169,10 @@ export class PrinterConnection {
             throw Error('Wait for fresh temperature readings.');
           if (!/^Marlin\b/i.test(s.status.firmware)) throw Error('Preparation requires the identified Marlin firmware.');
         }
+        if (action==='home') {
+          if (!probeChecked) throw Error('Confirm the bed is clear and the probe self-test passed before homing.');
+          this.emit(s,{position:null,homed:false,actionMessage:'Homing XYZ. Watch the probe and keep the power switch accessible.'});
+        }
         if (action==='extrude') {
           if (!clearance) throw Error('Check that the nozzle is clear of the bed.');
           const t=s.status.nozzle;
@@ -170,6 +180,7 @@ export class PrinterConnection {
             throw Error('Wait until the nozzle reaches 190–225°C with a PLA temperature target.');
         }
         const commands={
+          home:['G28','M114','M105'],
           nozzle:['M104 S200'],
           bed:['M140 S60'],
           off:['M104 S0','M140 S0'],
@@ -178,7 +189,7 @@ export class PrinterConnection {
         for (const command of commands) {
           if (s.abort.signal.aborted) throw s.abort.signal.reason;
           let acknowledged;
-          try { acknowledged=await this.exchange(s,command,command==='M400'?15000:this.timing.query); }
+          try { acknowledged=await this.exchange(s,command,command==='G28'?this.timing.home:command==='M400'?15000:this.timing.query); }
           catch(error) {s.abort.abort(error);throw error;}
           if (!acknowledged) {
             const error=Error('No acknowledgement for '+command+'. Check the printer display before reconnecting.');
@@ -186,25 +197,27 @@ export class PrinterConnection {
             throw error;
           }
         }
-        this.emit(s,{actionMessage:action==='off'?'Heater-off commands acknowledged. Parts remain hot while cooling.':
+        if (action==='home') this.emit(s,{homed:true});
+        this.emit(s,{actionMessage:action==='home'?'Homing acknowledged; coordinates read from the printer. Next check bed leveling.':
+          action==='off'?'Heater-off commands acknowledged. Parts remain hot while cooling.':
           action==='extrude'?'5 mm extrusion completed. Look for a continuous strand from the nozzle.':
           action==='nozzle'?'Nozzle target set to 200°C. Watch the actual temperature rise.':'Bed target set to 60°C.'});
       });
     } finally {
-      if (this.session===s) this.emit(s,{preparing:false});
+      if (this.session===s) this.emit(s,{preparing:false,preparingAction:null});
     }
   }
   async query(s,command) {
-    if (!['M115','M105'].includes(command)) throw Error('Unsupported printer query');
+    if (!['M115','M105','M114'].includes(command)) throw Error('Unsupported printer query');
     return this.enqueue(s,()=>this.exchange(s,command));
   }
   async exchange(s,command,timeout=this.timing.query) {
-    const allowed=['M115','M105','M104 S200','M140 S60','M104 S0','M140 S0',
+    const allowed=['M115','M105','M114','G28','M104 S200','M140 S60','M104 S0','M140 S0',
       'G21','M200 D0','M83','G1 E5 F120','M400','M82'];
     if (!allowed.includes(command)) throw Error('Unsupported printer command');
     const signal=s.abort.signal;
     if (signal.aborted) throw signal.reason;
-    s.pending={command,received:!['M115','M105'].includes(command),done:false};
+    s.pending={command,received:!['M115','M105','M114'].includes(command),done:false};
     const writer=s.port.writable.getWriter();
     try {
       await writer.write(new TextEncoder().encode(command+'\n'));

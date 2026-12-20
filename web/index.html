@@ -183,6 +183,14 @@
       <div class="row"><span>Nozzle · actual / target</span><output id="printerNozzle">—</output></div>
       <div class="row"><span>Bed · actual / target</span><output id="printerBed">—</output></div>
     </div>
+    <section id="printerHoming">
+      <h3>Home and establish position</h3>
+      <label class="enable"><input type="checkbox" id="probeChecked">Bed is clear and the BLTouch self-test passed</label>
+      <p>Homing moves the head and bed. Watch the probe throughout and keep the physical power switch accessible. Disconnect does not stop motion.</p>
+      <button id="homePrinter" disabled>Home XYZ</button>
+      <div class="row"><span>Reported position</span><output id="printerPosition">—</output></div>
+      <p id="printerHomed">Home XYZ to establish position</p>
+    </section>
     <section id="printerPrep">
       <h3>Prepare PLA · 1.75 mm</h3>
       <p>Your spool's range is 190–230°C. Start at 200°C for the nozzle. Keep hands clear of hot parts and moving gears.</p>
