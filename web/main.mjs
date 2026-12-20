@@ -69,7 +69,7 @@ function startApp(assets) {
 
   function viewState() {
     const p=playback;
-    return {...settings,first:p.first,last:p.last,i:p.i,fraction:p.fraction,bed:bedBox(profile)};
+    return {...settings,playing:p.playing,first:p.first,last:p.last,i:p.i,fraction:p.fraction,bed:bedBox(profile)};
   }
   function paint(now) {
     frame=0;

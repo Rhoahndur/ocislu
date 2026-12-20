@@ -53,6 +53,7 @@ export class Renderer {
   upload(job) {
     const gl=this.gl;
     this.job=job;
+    this.releaseCache();
     gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);
     const bytes=new Uint8Array(job.buffer);
     // WebGL implementations may reject resizable buffers. Bound the extra
@@ -94,17 +95,66 @@ export class Renderer {
     gl.uniform1i(this.path.u('Pass'),pass);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,last-first+1);
   }
+  releaseCache() {
+    const gl=this.gl, cache=this.cache;
+    if (!cache) return;
+    gl.deleteFramebuffer(cache.target);
+    gl.deleteRenderbuffer(cache.color);
+    gl.deleteRenderbuffer(cache.depth);
+    this.cache=null;
+  }
+  // Retain exactly the completed prefix (including depth). The interpolated
+  // tip is drawn on the display surface only, so reversing or pausing cannot
+  // leave partial strokes in the retained image.
+  prefix(cam,state,dpr,w,h) {
+    const gl=this.gl;
+    if (this.noCache || w*h>8_000_000 || state.i-state.first<25000) return null;
+    if (this.cache && (this.cache.w!==w || this.cache.h!==h)) this.releaseCache();
+    if (!this.cache) {
+      const depthBits=gl.getParameter(gl.DEPTH_BITS);
+      const target=gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER,target);
+      const attach=(format,attachment)=>{
+        const rb=gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER,rb);
+        gl.renderbufferStorage(gl.RENDERBUFFER,format,w,h);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER,attachment,gl.RENDERBUFFER,rb);
+        return rb;
+      };
+      const color=attach(gl.RGBA8,gl.COLOR_ATTACHMENT0);
+      const depth=attach(depthBits===16?gl.DEPTH_COMPONENT16:gl.DEPTH_COMPONENT24,gl.DEPTH_ATTACHMENT);
+      this.cache={target,color,depth,w,h};
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+        this.releaseCache();
+        this.noCache=true;
+        return null;
+      }
+    }
+    const c=this.cache;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,c.target);
+    const key=[...cam.center,cam.yaw,cam.pitch,cam.scale,...cam.pan,dpr,state.first,
+      state.color,state.hidden,state.travel,...(state.bed||[])].join('/');
+    if (key!==c.key || state.i<c.next) {
+      c.key=key;
+      c.next=state.first;
+    }
+    return c;
+  }
   draw(cam,state,dpr,pick=null) {
     const gl=this.gl, job=this.job;
     const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+    const cache=!pick && state.playing && !state.future && state.i<=state.last
+      ? this.prefix(cam,state,dpr,w,h) : null;
+    const reuse=cache && cache.next>state.first;
     gl.viewport(0,0,w,h);
     if (pick) {
       gl.enable(gl.SCISSOR_TEST);
       gl.scissor(pick[0],pick[1],1,1);
     }
     gl.clearColor(0,0,0,1);
-    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    if (!pick) {
+    if (!reuse) gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    if (!pick && !reuse) {
       gl.disable(gl.DEPTH_TEST);
       gl.disable(gl.BLEND);
       this.camera(this.plane,cam,dpr);
@@ -114,8 +164,9 @@ export class Renderer {
       gl.uniform4f(u('Footprint'),(box[0]+box[3])/2,(box[1]+box[4])/2,
         Math.max(1,(box[3]-box[0])*.57),Math.max(1,(box[4]-box[1])*.57));
       gl.drawArrays(gl.TRIANGLES,0,3);
-      gl.enable(gl.BLEND);
-    } else gl.disable(gl.BLEND);
+    }
+    if (pick) gl.disable(gl.BLEND);
+    else gl.enable(gl.BLEND);
     gl.enable(gl.DEPTH_TEST);
     this.camera(this.path,cam,dpr);
     const u=this.path.u;
@@ -128,7 +179,23 @@ export class Renderer {
     gl.uniform1i(u('Hidden'),state.hidden);
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);
-    this.batch(state.first,Math.min(state.i,state.last),pick?2:0);
+    if (cache) {
+      this.batch(cache.next,state.i-1,0);
+      cache.next=state.i;
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,null);
+      gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT,gl.NEAREST);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER,null);
+      // Some default framebuffers use incompatible depth formats. In that
+      // case fall back to drawing the entire visible range on every frame.
+      if (!cache.checked && gl.getError()!==gl.NO_ERROR) {
+        gl.bindVertexArray(null);
+        this.releaseCache();
+        this.noCache=true;
+        return this.draw(cam,state,dpr);
+      }
+      cache.checked=true;
+      this.batch(state.i,state.i,0);
+    } else this.batch(state.first,Math.min(state.i,state.last),pick?2:0);
     if (!pick && state.future) this.batch(Math.max(state.i+1,state.first),state.last,1);
     if (!pick && state.selected && state.i>=state.first && state.i<=state.last) {
       gl.disable(gl.DEPTH_TEST);
