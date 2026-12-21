@@ -1,26 +1,25 @@
 # ocislu
 
-**Ocislu** is an offline 3D toolpath viewer and motion simulator for filament prints. Watch a nozzle deposit material, isolate a layer, then select a path to see the exact instruction that produced it. It works with local, single-tool text G-code.
+**Ocislu** is an offline 3D print toolpath simulator and live USB printer controller. Watch a nozzle deposit filament layer by layer, click any path to see the exact G-code line behind it, and connect to a Creality CR-10 V2 over USB directly from Chrome to calibrate and print with live 3D progress sync.
+
+Everything runs locally in your browser with no server, account, or npm dependencies.
 
 ## Build on a Mac
 
-Use Xcode or its Command Line Tools with a Clang build that supports `wasm32`, plus Node.js 20 or newer. This project uses Make and Node built-ins. No npm packages or local server are needed.
+Requires Xcode Command Line Tools (with Clang supporting `wasm32`) and Node.js 20 or newer.
 
 ```sh
 make
 open Ocislu.html
 ```
 
-The build produces a self-contained **Ocislu.html** and a native **build/ocislu** executable. The HTML file is portable and can be opened directly in a modern desktop browser with WebGL 2, WebAssembly and Web Workers enabled. It contains the shaders, parser, controls and three procedural examples.
+This builds a self-contained **Ocislu.html** (~223 KiB) and a native **build/ocislu** CLI. Open `Ocislu.html` in desktop Chrome or Brave (WebGL 2, WebAssembly, and Web Workers; Web Serial for USB printer control).
 
-To inspect a real job, use **Open G-code** or drag one sliced file into the viewer. Files stay on the machine. An optional USB connection reads firmware and temperatures locally. Ocislu does not upload files or execute their commands on the printer.
+## Simulator & G-code inspection
 
-## Try the simulator
-
-1. The default **SundAI ice cream** sample is a 40 mm square stencil with through-cut lettering and ice cream. Use **Download STL** to slice the model for printing. Its [design notes](models/README.md) describe the dimensions and engraving. Choose **Helix vessel** from the filename menu for a taller example. Press Space and follow the nozzle. Change the speed or drag the timeline. The vessel sample starts partway through the job. Imports open at the end so you can inspect the whole model immediately.
-2. Choose **Bridge bracket** from the filename menu. Go to **layer 71** and select **Isolate** to see the bridge. Select **Below** to see the structure underneath. Click **Support** in the feature key to hide or restore the support paths.
-3. Click a path. The inspector shows XYZ in millimeters, the whole instruction's extrusion change, requested feed rate and numbered source lines. Enter a line number to jump directly. When a line has no indexed motion, the pane identifies the nearby move being displayed.
-4. Open **Checks** for skipped commands and assumptions. Use **Settings** to choose Marlin or Klipper and optionally supply the printer's origin and build volume. No bed dimensions are assumed until enabled.
+- Drop any local single-tool text `.gcode` file into the viewer, or pick one of the built-in examples (**SundAI ice cream**, **Helix vessel**, **Bridge bracket**, **Calibration cube**).
+- Click any path to inspect its XYZ position, extrusion change, speed, and exact source line. Jump directly by line number or layer.
+- Open **Checks** for skipped commands, assumptions, and optional machine-volume bounds.
 
 | Control | Action |
 | --- | --- |
@@ -28,35 +27,39 @@ To inspect a real job, use **Open G-code** or drag one sliced file into the view
 | Wheel or pinch | Zoom around the pointer |
 | 3 / T / F / Shift + F | 3D / top / fit model / fit all moves |
 | Space / Home / End | Play or pause / restart / finish |
-| Left / right arrows | Step a complete G-code motion instruction |
-| Up / down arrows | Jump to the next or previous layer |
-| Stack / Isolate / Below / Range | Show the print so far, one layer, earlier layers or a bounded interval |
-| Travel / Future / Nozzle | Toggle non-depositing moves, faint upcoming paths or the nozzle marker |
-| ? | Open the in-app guide |
+| Left / right arrows | Step one G-code motion instruction |
+| Up / down arrows | Jump to next / previous layer |
+| Stack / Isolate / Below / Range | Show print so far, one layer, earlier layers, or a range |
+| Travel / Future / Nozzle | Toggle travel moves, faint upcoming paths, or nozzle marker |
+| ? | Open in-app shortcuts |
 
-Feature colors depend on the slicer's comments. Motion colors distinguish travel, deposition, retraction, priming and dwell. Speed colors use the requested extrusion speed in mm/s. The nominal time includes known feed rates and modeled dwells. A slicer's time estimate appears separately when recognized.
+## CR-10 V2 USB control & printing
 
-## Scope
+Open the **Printer** tab in the right sidebar (or click **Connect Printer** in the header) in Chrome or Brave:
 
-- Targets plain text exports from PrusaSlicer, Cura and OrcaSlicer. The test matrix covers generated examples of their conventions. Native export comparisons are still pending. See [validation](docs/VALIDATION.md).
-- Supports G0/G1, common XY G2/G3 arcs, G20/G21, G90/G91, M82/M83, G92 and basic G4. The interpreter tracks retraction balance, coordinate offsets and layer hints. Unknown operations can create gaps in the preview. The first known XYZ position anchors the path.
-- Use linear filament distances and a single tool. Export text instead of binary G-code. Slice STL and 3MF models externally first. The viewer rejects recognized volumetric or multi-tool jobs. The built-in samples are generated for inspection only and contain no printer start sequence.
-- The print size uses XY centerline extents and height from Z zero. Marked custom purge lines are excluded from model fit when other deposition exists. Filament measures deposition after retraction recovery. Bead widths are approximate. Timings exclude acceleration, heaters, firmware delays and unknown macros.
-- The preview cannot predict warping, adhesion, physical collisions or print success. Check the [plan](PRINT_PLAN.md) for follow-up work.
-- Import limits are 512 MiB of input, 12 million lines, 5 million segments and 256 KiB per line. Use UTF-8 with LF or CRLF endings.
+- **Connect & monitor**: Connects over Web Serial at the confirmed **250000 baud** (`Marlin 2.0_DW5 TM3D SSMDBB`), reads firmware identity, and polls live nozzle and bed temperatures. Confirm the printer is idle before connecting because opening USB resets the controller.
+- **Home, leveling & Z-offset**: Run **Home XYZ** (`G28` + `M114`), **Read leveling** (`M420 V` + `M851`), **Auto-level · G29**, **Enable mesh** (`M420 S1`), live or idle Z-offset babystepping (**Closer −0.05** / **Higher +0.05** via `M290`), and **Save · M500**.
+- **PLA preparation**: Heat nozzle (`200°C`), heat bed (`60°C`), **Cooldown** (heaters and fan off), and **Test extrusion · 5 mm** (guarded by hot-nozzle and clearance checks).
+- **Local print jobs & live 3D sync**: Generates two validated CR-10 V2 PLA jobs locally with no external slicer needed — a 1-layer **First-layer test** and a 5-layer **SundAI embossed badge** (50 × 50 × 1.04 mm, physically verified on December 20, 2026). Both can be previewed, saved as `.gcode` for an SD card, or streamed over USB with **Pause**, **Resume**, **Cancel**, **E-stop (`M112`)**, Screen Wake Lock, serial event log, and 1× real-time 3D nozzle sync.
+
+Keep the Mac lid open and the printer's physical power switch within reach during USB prints. See [docs/CR10_V2.md](docs/CR10_V2.md) for the verified hardware profile, print parameters, and pre-run checklist.
+
+Saved printable G-code files live in `models/` (`CR10V2-SundAI-badge.gcode` and `CR10V2-first-layer-test.gcode`) and can be regenerated with `make print-files`.
+
+## Scope & limits
+
+- Supports plain-text single-tool Marlin and Klipper G-code (`G0`/`G1`, XY `G2`/`G3` arcs, `G20`/`G21`, `G90`/`G91`, `M82`/`M83`, `G92`, `G4`) exported from PrusaSlicer, Cura, or OrcaSlicer. Rejects binary `.bgcode`, volumetric extrusion, and multi-tool jobs.
+- Import limits: 512 MiB, 12 million lines, 5 million segments, 256 KiB per line (UTF-8).
+- A preview cannot predict warping, adhesion, or collisions. See [docs/VALIDATION.md](docs/VALIDATION.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and [PRINT_PLAN.md](PRINT_PLAN.md).
 
 ## CLI and tests
 
 ```sh
 build/ocislu part.gcode
 build/ocislu --klipper part.gcode
-make test
-make sanitize
-make bench
+make test          # C++ engine, Wasm parity, print jobs, serial transport & bundle tests
+make test-serial   # macOS C++ USB diagnostic tests (no hardware required)
+make print-files   # Export printable CR-10 V2 .gcode files to models/
+make sanitize      # Address/UndefinedBehavior sanitizer check
+make bench         # 1-million-move parser benchmark
 ```
-
-The CLI streams a summary and writes interpretation notes to stderr. It defaults to Marlin. Use `--klipper` explicitly for that dialect. Use `-` for stdin. The internal `--raw` output is the native binary move layout for parity tests, not a printer file.
-
-The C++20 engine in [core/engine.hpp](core/engine.hpp) builds for both native arm64 and WebAssembly. The worker parses bounded chunks and transfers compact numeric indexes. WebGL 2 renders instanced segments and caches completed geometry during forward playback. See [architecture and compatibility](docs/ARCHITECTURE.md) for design tradeoffs.
-
-The CR-10 V2 now has a separate macOS USB diagnostic. Build it with `make serial`, list ports with `./build/cr10-check --list`, and run its virtual serial tests with `make test-serial`. See the [confirmed hardware settings and connection procedure](docs/CR10_V2.md). In desktop Chrome or Brave with Web Serial enabled, **Connect Printer** opens the browser USB chooser and displays live firmware and temperatures. Confirm the printer is idle before opening the port, since this machine resets when a serial connection opens. The view uses the confirmed 250000 baud setting and polls temperatures every few seconds. Its PLA preparation controls can set the nozzle to 200°C, the bed to 60°C, turn both heaters off, and test 5 mm of extrusion after a hot-nozzle and clearance check. These require explicit clicks and an idle printer. Home XYZ homes the idle printer and reads back its coordinates without reopening USB. Read bed leveling displays the firmware's current mesh report without moving the head. Disconnecting does not turn off heaters or stop motion. Replay remains independent of the printer.
